@@ -99,11 +99,14 @@ so the database is everything.
 
 **On the server:**
 
-6. Import into the empty Postgres database the deploy script created:
+6. Import into the empty Postgres database the deploy script created. If the site has been
+   opened at all (even the login page) it already created its single settings row, and
+   `loaddata` will stop on that duplicate key \u2014 delete the row first:
 
    ```bash
    cd /opt/timetrax
    sudo -u timetrax bash -c 'set -a; . .env; set +a; export DJANGO_SETTINGS_MODULE=config.settings_prod
+     .venv/bin/python manage.py shell -c "from tickets.models import SiteSettings; SiteSettings.objects.all().delete()"
      .venv/bin/python manage.py loaddata /tmp/timetrax-export.json
      .venv/bin/python manage.py db_counts' > /tmp/counts-after.txt
    ```
