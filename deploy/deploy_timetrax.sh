@@ -94,6 +94,9 @@ EMAIL_HOST_USER=
 EMAIL_HOST_PASSWORD=
 EMAIL_USE_TLS=1
 DEFAULT_FROM_EMAIL=timetrax@veteranop.com
+# Self-service reset email for superusers (1=allowed). Set 0 once MFA exists;
+# password_reset_link remains the break-glass path.
+ALLOW_SUPERUSER_EMAIL_RESET=1
 ENV
   if [ "$USE_POSTGRES" = "1" ]; then
     cat >> $ENV_FILE <<ENV
@@ -187,7 +190,10 @@ Persistent=true
 WantedBy=timers.target
 UNIT
 systemctl daemon-reload
-systemctl enable --now timetrax
+systemctl enable timetrax
+# RESTART, not `enable --now`: on a re-deploy the unit is already active, so `--now`
+# starts nothing and gunicorn keeps serving the previous commit (code + cached templates).
+systemctl restart timetrax
 
 echo "==> Caddy: HTTPS on the WireGuard address only"
 cat > /etc/caddy/Caddyfile <<CADDY
