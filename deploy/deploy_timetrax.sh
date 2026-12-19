@@ -230,7 +230,9 @@ UNIT
 systemctl daemon-reload
 usermod -aG $APP_USER caddy || true
 chmod 750 $APP_DIR; chmod -R g+rX $APP_DIR/staticfiles
-systemctl reload caddy || systemctl restart caddy
+# RESTART, not reload: `usermod -aG` above only grants the new group to a fresh process, so a
+# reload keeps Caddy's old groups and every /static/ request 403s (blank, unstyled login page).
+systemctl restart caddy
 
 ROOT_CRT=/var/lib/caddy/.local/share/caddy/pki/authorities/local/root.crt
 echo
