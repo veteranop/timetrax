@@ -51,7 +51,12 @@ id -u $APP_USER >/dev/null 2>&1 || useradd --system --home $APP_DIR --shell /usr
 if [ ! -d $APP_DIR/.git ]; then
   git clone -q --branch "$BRANCH" "$REPO" $APP_DIR
 else
-  git -C $APP_DIR fetch -q origin "$BRANCH" && git -C $APP_DIR checkout -q "$BRANCH" && git -C $APP_DIR pull -q
+  # root owns this shell but $APP_DIR belongs to $APP_USER (git "dubious ownership"); and a
+  # failed fetch must stop the deploy rather than silently ship the old checkout.
+  git config --global --add safe.directory "$APP_DIR"
+  git -C $APP_DIR fetch -q origin "$BRANCH"
+  git -C $APP_DIR checkout -q "$BRANCH"
+  git -C $APP_DIR reset -q --hard "origin/$BRANCH"
 fi
 
 echo "==> Python env"
