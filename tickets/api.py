@@ -64,6 +64,16 @@ def _client_json(client: Client) -> dict:
     }
 
 
+def _comment_json(comment: Comment) -> dict:
+    return {
+        "id": comment.id,
+        "body": comment.body,
+        "source": comment.source,
+        "author": comment.author.username if comment.author else None,
+        "created_at": comment.created_at.isoformat(),
+    }
+
+
 # ── Endpoints ───────────────────────────────────────────────────────────────
 
 
@@ -86,7 +96,28 @@ def tickets(request):
         priority = request.GET.get("priority")
         if priority:
             items = items.filter(priority=priority.upper())
-        return JsonResponse({"tickets": [_item_json(i) for i in items[:100]]})
+        # Pagination (2026-12-19): this used to be a hard [:100] slice, which
+        # silently hid 109 of 209 open tickets from API callers. Default limit
+        # is now 500 (max 2000) and callers can page with ?limit=&offset=.
+        try:
+            limit = int(request.GET.get("limit", 500))
+        except (TypeError, ValueError):
+            limit = 500
+        limit = max(1, min(limit, 2000))
+        try:
+            offset = int(request.GET.get("offset", 0))
+        except (TypeError, ValueError):
+            offset = 0
+        offset = max(0, offset)
+        total = items.count()
+        page = items[offset:offset + limit]
+        return JsonResponse({
+            "tickets": [_item_json(i) for i in page],
+            "total": total,
+            "limit": limit,
+            "offset": offset,
+            "has_more": offset + len(page) < total,
+        })
 
     # POST — create ticket
     try:
@@ -160,9 +191,10 @@ def ticket_detail(request, pk):
 
 
 @csrf_exempt
-@require_http_methods(["POST"])
+@require_http_methods(["GET", "POST"])
 def add_comment(request, pk):
-    """POST /api/tickets/<id>/comments/ — add a comment (Hermes logs here)"""
+    """GET /api/tickets/<id>/comments/ — list comments (new, resolves API gap)
+    POST /api/tickets/<id>/comments/ — add a comment (Hermes logs here)"""
     if not _auth_ok(request):
         return _unauthorized()
 
@@ -170,6 +202,10 @@ def add_comment(request, pk):
         item = Item.objects.get(pk=pk)
     except Item.DoesNotExist:
         return JsonResponse({"error": "Ticket not found"}, status=404)
+
+    if request.method == "GET":
+        comments = Comment.objects.filter(item=item).order_by("created_at")
+        return JsonResponse({"comments": [_comment_json(c) for c in comments]})
 
     try:
         body = json.loads(request.body)
@@ -186,13 +222,7 @@ def add_comment(request, pk):
         body=body.get("body", ""),
         source=body.get("source", "hermes"),
     )
-    return JsonResponse({
-        "id": comment.id,
-        "body": comment.body,
-        "source": comment.source,
-        "author": comment.author.username if comment.author else None,
-        "created_at": comment.created_at.isoformat(),
-    }, status=201)
+    return JsonResponse(_comment_json(comment), status=201)
 
 
 @csrf_exempt
