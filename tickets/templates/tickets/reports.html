@@ -101,5 +101,14 @@
     </tbody>
   </table>
 </div>
-<p class="meta" style="margin-top:10px">The CSV is built when you download it and isn't stored on the server.</p>
+<h2 class="section-title">Standard reports</h2>
+<div class="canned-grid">
+  {% for c in canned %}
+  <a class="panel canned-card" href="{% url 'tickets:canned_report' c.slug %}">
+    <h3>{{ c.title }}</h3>
+    <p>{{ c.description }}</p>
+  </a>
+  {% endfor %}
+</div>
+<p class="meta" style="margin-top:10px">Reports and CSV files are built from live data when you open them and aren't stored on the server.</p>
 {% endblock %}

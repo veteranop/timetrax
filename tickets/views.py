@@ -16,7 +16,7 @@ import csv
 
 from django.http import StreamingHttpResponse
 
-from . import reports
+from . import canned, reports
 from .forms import CommentForm, SiteSettingsForm, TicketForm, WorkNoteForm
 from .models import Client, Comment, Invoice, Item, SiteSettings, User, WorkNote
 
@@ -369,6 +369,7 @@ def reports_view(request):
     today = timezone.localdate()
     data = reports.build(request.user, start, end, client_id)
     return render(request, "tickets/reports.html", {
+        "canned": canned.available(request.user),
         "r": data, "year": year, "month": month, "start": start, "end": end,
         "client_id": client_id or "",
         "clients": Client.objects.all() if request.user.is_operator else [],
@@ -416,6 +417,28 @@ def client_report_view(request):
         "rep": data, "client": client, "year": year, "month": month, "start": start, "end": end,
         "months": months, "clients": Client.objects.all() if user.is_operator else [],
         "generated": timezone.localtime(),
+    })
+
+
+@login_required
+def canned_report_view(request, slug):
+    """A fixed, database-only report. ?format=csv streams the same rows as CSV."""
+    rep = canned.get(slug, request.user)
+    if rep is None or request.user.is_client_user and not request.user.client_id:
+        raise Http404
+    try:
+        result = canned.execute(rep, request.user, request.GET)
+    except canned.ReportError as e:
+        messages.error(request, str(e))
+        return redirect("tickets:canned_report", slug=slug)
+    if request.GET.get("format") == "csv":
+        writer = csv.writer(_Echo())
+        lines = (writer.writerow(r) for r in [result["columns"], *result["rows"]])
+        resp = StreamingHttpResponse(lines, content_type="text/csv")
+        resp["Content-Disposition"] = f'attachment; filename="timetrax-{slug}-{timezone.localdate():%Y%m%d}.csv"'
+        return resp
+    return render(request, "tickets/canned_report.html", {
+        "rep": rep, "result": result, "reports_list": canned.available(request.user),
     })
 
 

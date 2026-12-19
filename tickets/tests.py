@@ -488,3 +488,237 @@ class ClientServiceReportTests(TestCase):
     def test_reports_page_links_client_to_their_report(self):
         self.login("ua")
         self.assertContains(self.client.get("/reports/" + self.q), "/reports/service/")
+
+
+import json as _json
+from unittest import mock as _mock
+
+from django.test import override_settings
+
+
+@_mock.patch.dict("os.environ", {"TIMETRAX_API_KEY": "k123"})
+class ApiV1Tests(TestCase):
+    H = {"HTTP_AUTHORIZATION": "Bearer k123"}
+
+    def setUp(self):
+        from .models import Client, Item, User
+        self.u = User.objects.create_user("mark", password="pw")
+        self.c = Client.objects.create(name="Clinic A", billing_mode="hourly", hourly_rate=100)
+        self.t = Item.objects.create(title="Printer down", client=self.c, priority="H")
+
+    def j(self, r):
+        return _json.loads(r.content)
+
+    def post(self, url, body, method="post"):
+        return getattr(self.client, method)(url, data=_json.dumps(body), content_type="application/json", **self.H)
+
+    def test_index_and_openapi_are_public(self):
+        self.assertEqual(self.client.get("/api/v1/").status_code, 200)
+        self.assertEqual(self.j(self.client.get("/api/v1/openapi.json"))["openapi"], "3.1.0")
+
+    def test_committed_openapi_matches_code(self):
+        from pathlib import Path
+        from django.conf import settings
+        from .openapi import spec
+        committed = _json.loads((Path(settings.BASE_DIR) / "docs" / "openapi.json").read_text())
+        self.assertEqual(committed, _json.loads(_json.dumps(spec())),
+                         "docs/openapi.json is stale: run `python manage.py export_openapi`")
+
+    def test_auth_required_with_error_envelope(self):
+        r = self.client.get("/api/v1/tickets/")
+        self.assertEqual(r.status_code, 401)
+        self.assertEqual(self.j(r)["error"]["code"], "unauthorized")
+        r = self.client.get("/api/v1/tickets/", HTTP_AUTHORIZATION="Bearer nope")
+        self.assertEqual(r.status_code, 401)
+
+    def test_list_filter_and_paging(self):
+        from .models import Item
+        for i in range(3):
+            Item.objects.create(title=f"Low {i}", client=self.c, priority="L")
+        r = self.j(self.client.get("/api/v1/tickets/?priority=L&limit=2", **self.H))
+        self.assertEqual(r["meta"], {"total": 3, "limit": 2, "offset": 0})
+        self.assertEqual(len(r["data"]), 2)
+        r = self.j(self.client.get("/api/v1/tickets/?q=printer", **self.H))
+        self.assertEqual(r["data"][0]["ticket_number"], self.t.ticket_number)
+        self.assertEqual(self.client.get("/api/v1/tickets/?status=bogus", **self.H).status_code, 400)
+
+    def test_create_validates(self):
+        r = self.post("/api/v1/tickets/", {"title": ""})
+        self.assertEqual(r.status_code, 400)
+        self.assertEqual(set(self.j(r)["error"]["fields"]), {"title", "client_id"})
+        r = self.post("/api/v1/tickets/", {"title": "New", "client_id": self.c.pk, "priority": "x"})
+        self.assertEqual(self.j(r)["error"]["fields"], {"priority": "Use H, M or L."})
+        r = self.post("/api/v1/tickets/", {"title": "New", "client_id": self.c.pk, "assignee": "mark"})
+        self.assertEqual(r.status_code, 201)
+        self.assertEqual(self.j(r)["data"]["assignee"], "mark")
+
+    def test_patch_close_and_unknown_fields(self):
+        r = self.post(f"/api/v1/tickets/{self.t.pk}/", {"status": "closed", "priority": "L"}, "patch")
+        self.assertEqual(self.j(r)["data"]["status"], "closed")
+        self.assertIsNotNone(self.j(r)["data"]["closed_at"])
+        r = self.post(f"/api/v1/tickets/{self.t.pk}/", {"client_id": 9}, "patch")
+        self.assertEqual(r.status_code, 400)
+
+    def test_comments_and_worklog(self):
+        r = self.post(f"/api/v1/tickets/{self.t.pk}/comments/", {"body": "triage note"})
+        self.assertEqual(self.j(r)["data"]["source"], "hermes")
+        self.assertEqual(self.post(f"/api/v1/tickets/{self.t.pk}/comments/", {"body": "x", "source": "evil"}).status_code, 400)
+        r = self.post(f"/api/v1/tickets/{self.t.pk}/worklog/", {"hours": 0.75, "body": "fixed", "author": "mark"})
+        self.assertEqual(self.j(r)["data"]["hours"], "0.75")
+        self.assertEqual(self.post(f"/api/v1/tickets/{self.t.pk}/worklog/", {"hours": 99}).status_code, 400)
+        self.assertEqual(self.j(self.client.get(f"/api/v1/tickets/{self.t.pk}/worklog/", **self.H))["meta"]["total"], 1)
+
+    def test_not_found_and_method(self):
+        self.assertEqual(self.j(self.client.get("/api/v1/tickets/999/", **self.H))["error"]["code"], "not_found")
+        r = self.client.delete(f"/api/v1/tickets/{self.t.pk}/", **self.H)
+        self.assertEqual(r.status_code, 405)
+        self.assertEqual(self.client.post("/api/v1/tickets/", data="{bad", content_type="application/json", **self.H).status_code, 400)
+
+    def test_reports(self):
+        r = self.j(self.client.get("/api/v1/reports/", **self.H))
+        slugs = {x["slug"] for x in r["data"]}
+        self.assertIn("open-aging", slugs)
+        r = self.j(self.client.get("/api/v1/reports/open-aging/", **self.H))
+        self.assertEqual(r["data"]["rows"][0][0], self.t.ticket_number)
+        self.assertEqual(self.client.get("/api/v1/reports/stale/?days=abc", **self.H).status_code, 400)
+        self.assertEqual(self.client.get("/api/v1/reports/nope/", **self.H).status_code, 404)
+
+    def test_legacy_api_still_works_and_is_marked_deprecated(self):
+        r = self.client.get("/api/tickets/", **self.H)
+        self.assertEqual(r.status_code, 200)
+        self.assertEqual(r["Deprecation"], "true")
+
+
+@_mock.patch.dict("os.environ", {"TIMETRAX_API_KEY": "k123"})
+class ApiNetworkGuardTests(TestCase):
+    H = {"HTTP_AUTHORIZATION": "Bearer k123"}
+
+    @override_settings(API_ALLOWED_NETWORKS=["10.90.0.0/24"])
+    def test_blocks_outside_vpn(self):
+        r = self.client.get("/api/v1/tickets/", REMOTE_ADDR="203.0.113.9", **self.H)
+        self.assertEqual(r.status_code, 404)
+        r = self.client.get("/api/v1/tickets/", REMOTE_ADDR="10.90.0.2", **self.H)
+        self.assertEqual(r.status_code, 200)
+
+    @override_settings(API_ALLOWED_NETWORKS=["10.90.0.0/24"])
+    def test_forwarded_header_only_trusted_from_proxy(self):
+        # Through the local proxy, the real client is the last X-Forwarded-For hop.
+        r = self.client.get("/api/v1/tickets/", REMOTE_ADDR="127.0.0.1", HTTP_X_FORWARDED_FOR="10.90.0.2", **self.H)
+        self.assertEqual(r.status_code, 200)
+        r = self.client.get("/api/v1/tickets/", REMOTE_ADDR="127.0.0.1", HTTP_X_FORWARDED_FOR="10.90.0.2, 203.0.113.9", **self.H)
+        self.assertEqual(r.status_code, 404)
+        # A direct caller can't spoof its way in with the header.
+        r = self.client.get("/api/v1/tickets/", REMOTE_ADDR="203.0.113.9", HTTP_X_FORWARDED_FOR="10.90.0.2", **self.H)
+        self.assertEqual(r.status_code, 404)
+
+    @override_settings(API_ALLOWED_NETWORKS=["10.90.0.0/24"])
+    def test_web_ui_not_affected(self):
+        self.assertEqual(self.client.get("/login/", REMOTE_ADDR="203.0.113.9").status_code, 200)
+
+
+class CannedReportPageTests(TestCase):
+    def setUp(self):
+        from datetime import timedelta
+        from django.utils import timezone
+        from .models import Client, Item, User, WorkNote
+        self.a = Client.objects.create(name="Clinic A", billing_mode="hourly", hourly_rate=50)
+        self.b = Client.objects.create(name="Clinic B")
+        self.op = User.objects.create_user("op", password="pw", role=User.Role.OPERATOR)
+        self.ua = User.objects.create_user("ua", password="pw", role=User.Role.CLIENT, client=self.a)
+        old = Item.objects.create(title="A old one", client=self.a)
+        Item.objects.filter(pk=old.pk).update(updated_at=timezone.now() - timedelta(days=40),
+                                              created_at=timezone.now() - timedelta(days=40))
+        Item.objects.create(title="B thing", client=self.b)
+        WorkNote.objects.create(item=old, author=self.op, body="w", hours=2)
+
+    def test_operator_sees_all_reports_and_csv(self):
+        from . import canned
+        self.client.login(username="op", password="pw")
+        for slug in canned.REGISTRY:
+            self.assertEqual(self.client.get(f"/reports/canned/{slug}/").status_code, 200, slug)
+        r = self.client.get("/reports/canned/stale/?days=30")
+        self.assertContains(r, "A old one"); self.assertNotContains(r, "B thing")
+        body = b"".join(self.client.get("/reports/canned/unbilled/?format=csv").streaming_content).decode()
+        self.assertIn("100.00", body)
+
+    def test_client_gets_scoped_reports_and_no_operator_reports(self):
+        self.client.login(username="ua", password="pw")
+        r = self.client.get("/reports/canned/open-aging/")
+        self.assertContains(r, "A old one"); self.assertNotContains(r, "B thing")
+        for slug in ("hours-by-client", "unbilled", "hours-by-person"):
+            self.assertEqual(self.client.get(f"/reports/canned/{slug}/").status_code, 404, slug)
+
+
+import importlib.util as _ilu
+import unittest as _ut
+
+
+@_ut.skipUnless(_ilu.find_spec("mcp") and _ilu.find_spec("httpx"), "pip install -r mcp_server/requirements.txt")
+@_mock.patch.dict("os.environ", {"TIMETRAX_API_KEY": "k123"})
+class McpServerTests(TestCase):
+    """The MCP server's tools, run against the real API through the Django test client."""
+
+    def setUp(self):
+        import sys
+        from pathlib import Path
+        from django.conf import settings
+        from .models import Client, Item
+        sys.path.insert(0, str(Path(settings.BASE_DIR) / "mcp_server"))
+        import timetrax_mcp
+        self.m = timetrax_mcp
+        self.c = Client.objects.create(name="Clinic A")
+        self.t = Item.objects.create(title="Printer down", client=self.c, priority="H")
+
+    def _api(self):
+        import httpx
+        dj = self.client
+
+        def handler(req):
+            path = req.url.path + (("?" + req.url.query.decode()) if req.url.query else "")
+            fn = getattr(dj, req.method.lower())
+            kw = {"HTTP_AUTHORIZATION": req.headers.get("authorization", "")}
+            if req.method in ("POST", "PATCH"):
+                r = fn(path, data=req.content, content_type="application/json", **kw)
+            else:
+                r = fn(path, **kw)
+            return httpx.Response(r.status_code, content=r.content, headers={"content-type": r["Content-Type"]})
+        return self.m.Api("http://tt.test", "k123", transport=httpx.MockTransport(handler))
+
+    def _call(self, server, name, args):
+        import asyncio
+        from asgiref.sync import async_to_sync
+        return async_to_sync(server.call_tool)(name, args)
+
+    def test_tools_are_documented_and_annotated(self):
+        from asgiref.sync import async_to_sync
+        tools = {t.name: t for t in async_to_sync(self.m.build_server(self._api()).list_tools)()}
+        self.assertEqual(set(tools), {"list_tickets", "get_ticket", "list_clients", "list_reports", "run_report",
+                                      "create_ticket", "update_ticket", "add_comment", "log_work"})
+        for t in tools.values():
+            self.assertTrue(t.description and len(t.description) > 30, t.name)
+        self.assertTrue(tools["list_tickets"].annotations.read_only_hint)
+        self.assertFalse(tools["log_work"].annotations.read_only_hint)
+
+    def test_read_only_mode_hides_write_tools(self):
+        from asgiref.sync import async_to_sync
+        names = {t.name for t in async_to_sync(self.m.build_server(self._api(), allow_write=False).list_tools)()}
+        self.assertNotIn("log_work", names)
+        self.assertIn("run_report", names)
+
+    def test_api_wrapper_round_trip(self):
+        api = self._api()
+        data = api.call("GET", "/tickets/", {"q": self.t.ticket_number})
+        self.assertEqual(data["data"][0]["id"], self.t.id)
+        api.call("POST", f"/tickets/{self.t.id}/worklog/", body={"hours": 1.5, "body": "fixed"})
+        self.assertEqual(api.call("GET", f"/tickets/{self.t.id}/")["data"]["total_hours"], "1.50")
+        with self.assertRaises(self.m.TimeTraxError) as e:
+            api.call("POST", "/tickets/", body={"title": ""})
+        self.assertIn("validation_error", str(e.exception))
+        self.assertNotIn("k123", str(e.exception))
+
+    def test_http_mode_refuses_public_bind(self):
+        with self.assertRaises(SystemExit):
+            self.m._require_private("0.0.0.0")
+        with self.assertRaises(SystemExit):
+            self.m._require_private("8.8.8.8")
+        self.m._require_private("10.90.0.2")

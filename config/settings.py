@@ -58,6 +58,7 @@ LOGIN_REDIRECT_URL = 'tickets:list'
 LOGOUT_REDIRECT_URL = 'login'
 
 MIDDLEWARE = [
+    'tickets.middleware.ApiNetworkGuard',
     'django.middleware.security.SecurityMiddleware',
     'django.contrib.sessions.middleware.SessionMiddleware',
     'django.middleware.common.CommonMiddleware',
@@ -150,3 +151,11 @@ STRIPE_DASHBOARD_BASE = (
 
 # How many days a client has to pay a sent invoice.
 INVOICE_DAYS_UNTIL_DUE = int(os.environ.get('INVOICE_DAYS_UNTIL_DUE', '14'))
+
+
+# ── REST API network restriction ─────────────────────────────────────────────
+# Comma-separated CIDRs allowed to reach /api/. Empty = no restriction (development).
+# Production (settings_prod) defaults to loopback + the staff WireGuard subnet.
+API_ALLOWED_NETWORKS = [n for n in os.environ.get('API_ALLOWED_NETWORKS', '').split(',') if n.strip()]
+# Proxies whose X-Forwarded-For is believed (Caddy/nginx on the same box).
+TRUSTED_PROXIES = [n for n in os.environ.get('TRUSTED_PROXIES', '127.0.0.1/32,::1/128').split(',') if n.strip()]

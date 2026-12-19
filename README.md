@@ -114,9 +114,23 @@ it in the Stripe dashboard first.
 
 ## REST API
 
-Endpoints under `/api/tickets/` accept a `Bearer <TIMETRAX_API_KEY>` header
-(see `.env.example`). Used for external automation to read tickets, create
-tickets, and post comments.
+Versioned JSON API at `/api/v1/` with Bearer-key auth, consistent list/error envelopes,
+paging and filters. Full reference: [docs/API.md](docs/API.md); machine-readable:
+[docs/openapi.json](docs/openapi.json) (also served at `/api/v1/openapi.json`). The API is
+restricted to the staff VPN by both the reverse proxy and Django (`API_ALLOWED_NETWORKS`).
+The original `/api/tickets/` endpoints still work but are deprecated.
+
+## MCP server
+
+[`mcp_server/`](mcp_server/README.md) exposes TimeTrax to AI agents as documented MCP tools
+(list/get/create/update tickets, comments, work logs, clients, canned reports). It wraps the
+REST API, runs over stdio next to the agent by default, and reaches TimeTrax only over the VPN.
+
+## Canned reports
+
+Six database-only reports (no AI): open ticket aging, stale tickets, high-priority tickets,
+hours by customer, unbilled hourly work, hours by person. Each has a page under
+`/reports/canned/<slug>/`, a CSV download, and an API endpoint.
 
 ## n8n integration
 

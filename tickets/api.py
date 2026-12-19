@@ -18,16 +18,16 @@ from .models import Client, Comment, Item, User
 
 # ── Auth ────────────────────────────────────────────────────────────────────
 
-_API_KEY = os.environ.get("TIMETRAX_API_KEY", "")
 
 
 def _auth_ok(request) -> bool:
     """Bearer token in Authorization header matches TIMETRAX_API_KEY."""
-    if not _API_KEY:
+    key = os.environ.get("TIMETRAX_API_KEY", "")  # read per request, not frozen at import
+    if not key:
         return False
     auth = request.headers.get("Authorization", "")
     # Constant-time compare so the key can't be recovered by timing responses.
-    return hmac.compare_digest(auth.encode(), f"Bearer {_API_KEY}".encode())
+    return hmac.compare_digest(auth.encode(), f"Bearer {key}".encode())
 
 
 def _unauthorized():

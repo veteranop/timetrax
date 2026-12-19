@@ -1,0 +1,5 @@
+# TimeTrax MCP server. Separate from the Django app's requirements on purpose:
+# it runs next to the agent (e.g. on the operator's PC), not on the TimeTrax server.
+mcp>=2.3,<3
+httpx>=0.27
+uvicorn>=0.30   # only needed for --http mode

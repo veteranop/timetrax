@@ -6,6 +6,8 @@
 set -euo pipefail
 
 DOMAIN="${DOMAIN:?Set DOMAIN=your.hostname (or the public IP for http-only testing)}"
+# Networks allowed to reach /api/ (space-separated CIDRs). Default: loopback + staff WireGuard.
+API_NETS="${API_NETS:-127.0.0.1/32 10.90.0.0/24}"
 APP_DIR=/opt/timetrax
 APP_USER=timetrax
 REPO=https://github.com/veteranop/timetrax.git
@@ -42,6 +44,7 @@ if [ ! -f $APP_DIR/.env ]; then
 DJANGO_SECRET_KEY=$SECRET
 DJANGO_DEBUG=0
 ALLOWED_HOSTS=$DOMAIN
+API_ALLOWED_NETWORKS=$(echo $API_NETS | tr ' ' ',')
 STRIPE_SECRET_KEY=sk_test_REPLACE_ME
 INVOICE_DAYS_UNTIL_DUE=14
 TIMETRAX_API_KEY=$APIKEY
@@ -90,6 +93,12 @@ if [[ "$DOMAIN" =~ ^[0-9.]+$ ]]; then SITE="http://$DOMAIN"; else SITE="$DOMAIN"
 cat > /etc/caddy/Caddyfile <<CADDY
 $SITE {
     encode gzip
+    # REST API only from the VPN: everyone else gets a 404 (Django enforces the same rule).
+    @api_outside_vpn {
+        path /api/*
+        not remote_ip $API_NETS
+    }
+    respond @api_outside_vpn 404
     handle_path /static/* {
         root * $APP_DIR/staticfiles
         file_server
