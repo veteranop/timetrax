@@ -1,0 +1,15 @@
+{% extends "tickets/portal/_base.html" %}
+{% block ptitle %}Enter your code{% endblock %}
+{% block portal %}
+<div class="auth-card">
+  <h1>Check your email</h1>
+  <p class="lede">If <b>{{ email }}</b> is registered with us, a 6-digit code is on its way. It expires in {{ minutes }} minutes.</p>
+  {% if error %}<div class="flash error" role="alert">{{ error }}</div>{% endif %}
+  <form method="post" class="form-grid">{% csrf_token %}
+    <div class="field"><label for="code">Sign-in code</label>
+      <input type="text" id="code" name="code" inputmode="numeric" autocomplete="one-time-code" pattern="[0-9 ]{6,7}" maxlength="7" class="code-input" required autofocus></div>
+    <button class="btn btn-lg btn-block" type="submit">Sign in</button>
+  </form>
+  <p class="fineprint">Nothing arrived? Check spam, or <a href="{% url 'portal_login' %}">request a new code</a>. Requesting a new code cancels the old one.</p>
+</div>
+{% endblock %}

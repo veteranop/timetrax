@@ -3,7 +3,7 @@ from django.contrib.auth.admin import UserAdmin as BaseUserAdmin
 from django.utils import timezone
 from django.utils.html import format_html
 
-from .models import Client, Comment, Invoice, Item, User, WorkNote
+from .models import AuditEvent, Client, Comment, Invoice, Item, User, WorkNote
 
 
 def _status_badge(status, label):
@@ -127,3 +127,21 @@ class WorkNoteAdmin(admin.ModelAdmin):
 class CommentAdmin(admin.ModelAdmin):
     list_display = ("item", "source", "author", "created_at")
     list_filter = ("source",)
+
+
+@admin.register(AuditEvent)
+class AuditEventAdmin(admin.ModelAdmin):
+    """Read-only: audit events are append-only."""
+    list_display = ("created_at", "action", "user", "client", "ip")
+    list_filter = ("action", "client")
+    search_fields = ("user__username", "ip")
+    readonly_fields = [f.name for f in AuditEvent._meta.fields]
+
+    def has_add_permission(self, request):
+        return False
+
+    def has_change_permission(self, request, obj=None):
+        return False
+
+    def has_delete_permission(self, request, obj=None):
+        return False

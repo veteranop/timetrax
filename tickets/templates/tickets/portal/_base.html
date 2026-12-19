@@ -1,0 +1,32 @@
+{% extends "tickets/base.html" %}{% load static %}
+{% block title %}{% block ptitle %}Your requests{% endblock %} – {{ site.organization_name }}{% endblock %}
+{% block body %}
+{% with url_name=request.resolver_match.url_name %}
+<header class="portal-top">
+  <a class="wordmark portal-brand" href="{% url 'portal_home' %}">
+    <img class="wordmark-mark" src="{% static 'tickets/brand/vop-mark-64.png' %}" srcset="{% static 'tickets/brand/vop-mark-128.png' %} 2x" alt="" width="32" height="32">
+    <span class="wordmark-text">{{ site.organization_name }}<small>Client portal</small></span>
+  </a>
+  {% if user.is_authenticated and user.is_client_user %}
+  <nav class="portal-nav" aria-label="Portal">
+    <a href="{% url 'portal_home' %}" {% if url_name == 'portal_home' %}aria-current="page"{% endif %}>Home</a>
+    <a href="{% url 'portal_requests' %}" {% if url_name == 'portal_requests' or url_name == 'portal_request' or url_name == 'portal_new' %}aria-current="page"{% endif %}>Requests</a>
+    <a href="{% url 'portal_reports' %}" {% if 'report' in url_name or url_name == 'portal_canned' %}aria-current="page"{% endif %}>Reports</a>
+  </nav>
+  <div class="who">
+    <b>{{ user.get_full_name|default:user.email }}</b>{{ user.client.name }}
+    <form method="post" action="{% url 'portal_logout' %}">{% csrf_token %}<button type="submit" class="linklike">Sign out</button></form>
+  </div>
+  {% endif %}
+</header>
+<main class="portal" id="main">
+  {% for message in messages %}<div class="flash {{ message.tags }}" role="status">{{ message }}</div>{% endfor %}
+  {% block portal %}{% endblock %}
+</main>
+<footer class="portal-foot{% if not user.is_authenticated %} center{% endif %}">
+  <span>{{ site.organization_name }}</span>
+  {% if site.support_phone %}<a href="tel:{{ site.support_phone }}">{{ site.support_phone }}</a>{% endif %}
+  {% if site.support_email %}<a href="mailto:{{ site.support_email }}">{{ site.support_email }}</a>{% endif %}
+</footer>
+{% endwith %}
+{% endblock %}

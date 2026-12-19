@@ -16,6 +16,11 @@
 #   USE_POSTGRES 1 (default) installs Postgres and points TimeTrax at it; 0 keeps SQLite.
 #   BACKUP_ROOT  where backup locations live (default /var/backups/timetrax).
 #   REPO / BRANCH  what to deploy (default: github main).
+#   PORTAL_HOST  optional public hostname for the client portal, e.g. portal.example.com.
+#                Adds a second Caddy site on the server's PUBLIC address that serves only
+#                /portal/ and /static/ (everything else 404s at Caddy), with a Let's Encrypt
+#                certificate. Point the DNS A record at this server BEFORE running (docs/PORTAL.md).
+#   PUBLIC_IP    the public address for PORTAL_HOST (default: source address of the default route).
 set -euo pipefail
 
 WG_ADDRESS="${WG_ADDRESS:?Set WG_ADDRESS to the WireGuard address of this server}"
@@ -25,13 +30,36 @@ USE_POSTGRES="${USE_POSTGRES:-1}"
 BACKUP_ROOT="${BACKUP_ROOT:-/var/backups/timetrax}"
 REPO="${REPO:-https://github.com/veteranop/timetrax.git}"
 BRANCH="${BRANCH:-main}"
+PORTAL_HOST="${PORTAL_HOST:-}"
+PUBLIC_IP="${PUBLIC_IP:-}"
 APP_DIR=/opt/timetrax
 APP_USER=timetrax
+
+# set_env KEY VALUE: add or replace one line in the .env (the file is only created once).
+set_env() {
+  if grep -q "^$1=" "$ENV_FILE"; then
+    sed -i "s|^$1=.*|$1=$2|" "$ENV_FILE"
+  else
+    echo "$1=$2" >> "$ENV_FILE"
+  fi
+}
 
 echo "==> Preflight"
 if ! grep -qx "$WG_ADDRESS" < <(ip -o addr show | awk '{print $4}' | cut -d/ -f1); then
   echo "ERROR: $WG_ADDRESS isn't on any interface. Join this server to the WireGuard hub first (docs/DEPLOY.md)." >&2
   exit 1
+fi
+if [ -n "$PORTAL_HOST" ]; then
+  [ -n "$PUBLIC_IP" ] || PUBLIC_IP=$(ip -4 route get 1.1.1.1 | awk '{for(i=1;i<NF;i++) if($i=="src") print $(i+1)}')
+  if [ -z "$PUBLIC_IP" ] || [ "$PUBLIC_IP" = "$WG_ADDRESS" ]; then
+    echo "ERROR: couldn't work out the public address for $PORTAL_HOST; set PUBLIC_IP." >&2
+    exit 1
+  fi
+  RESOLVED=$(getent ahostsv4 "$PORTAL_HOST" | awk 'NR==1{print $1}')
+  if [ "$RESOLVED" != "$PUBLIC_IP" ]; then
+    echo "ERROR: $PORTAL_HOST resolves to '${RESOLVED:-nothing}', not $PUBLIC_IP. Add the DNS A record first (docs/PORTAL.md)." >&2
+    exit 1
+  fi
 fi
 
 echo "==> System packages"
@@ -103,6 +131,14 @@ POSTGRES_PASSWORD=$DBPASS
 POSTGRES_HOST=127.0.0.1
 ENV
   fi
+fi
+if [ -n "$PORTAL_HOST" ]; then
+  echo "==> Client portal settings ($PORTAL_HOST)"
+  set_env ALLOWED_HOSTS "$WG_ADDRESS,$PORTAL_HOST"
+  set_env PORTAL_HOSTS "$PORTAL_HOST"
+else
+  set_env ALLOWED_HOSTS "$WG_ADDRESS"
+  set_env PORTAL_HOSTS ""
 fi
 chown root:$APP_USER $ENV_FILE
 chmod 640 $ENV_FILE
@@ -220,6 +256,54 @@ https://$WG_ADDRESS {
     }
 }
 CADDY
+
+if [ -n "$PORTAL_HOST" ]; then
+  echo "==> Caddy: public client portal at https://$PORTAL_HOST (portal pages only)"
+  cat >> /etc/caddy/Caddyfile <<CADDY
+
+# Plain HTTP on the public address: ACME challenges, then a redirect to HTTPS.
+http://$PORTAL_HOST {
+    bind $PUBLIC_IP
+    redir https://{host}{uri} permanent
+}
+
+https://$PORTAL_HOST {
+    bind $PUBLIC_IP
+    encode gzip
+
+    # Only the portal and its static files exist on the public side. Staff pages, admin,
+    # the REST API, billing and settings stay VPN-only; Django's PortalHostGuard enforces
+    # the same rule a second time.
+    @blocked not path /portal /portal/* /static/* /
+    respond @blocked 404
+
+    redir / /portal/ 302
+
+    handle_path /static/* {
+        root * $APP_DIR/staticfiles
+        file_server
+    }
+    reverse_proxy 127.0.0.1:8000 {
+        # Never pass a client-supplied host through: the portal guard keys off this value.
+        header_up Host {host}
+        header_up X-Forwarded-Host {host}
+    }
+    header {
+        Strict-Transport-Security "max-age=31536000"
+        X-Content-Type-Options nosniff
+        X-Frame-Options DENY
+        Referrer-Policy strict-origin-when-cross-origin
+        Content-Security-Policy "default-src 'self'; img-src 'self' data:; style-src 'self' 'unsafe-inline'; frame-ancestors 'none'; form-action 'self'"
+        -Server
+    }
+}
+CADDY
+  if command -v ufw >/dev/null && grep -q "Status: active" < <(ufw status); then
+    ufw allow 80/tcp comment "TimeTrax portal (ACME + redirect)"
+    ufw allow 443/tcp comment "TimeTrax portal"
+  fi
+fi
+caddy validate --config /etc/caddy/Caddyfile --adapter caddyfile
 # Caddy binds to the VPN address, so it must start after the tunnel is up.
 install -d /etc/systemd/system/caddy.service.d
 cat > /etc/systemd/system/caddy.service.d/wireguard.conf <<UNIT
@@ -237,6 +321,9 @@ systemctl restart caddy
 ROOT_CRT=/var/lib/caddy/.local/share/caddy/pki/authorities/local/root.crt
 echo
 echo "Done. TimeTrax is at https://$WG_ADDRESS/ (VPN only)."
+if [ -n "$PORTAL_HOST" ]; then
+  echo "      Client portal: https://$PORTAL_HOST/portal/ (public; client accounts only)."
+fi
 echo "  1. Trust Caddy's root certificate on your PC (and give it to the MCP server):"
 echo "       $ROOT_CRT"
 echo "  2. sudo -u $APP_USER bash -c 'set -a; . $ENV_FILE; set +a; DJANGO_SETTINGS_MODULE=config.settings_prod $APP_DIR/.venv/bin/python $APP_DIR/manage.py createsuperuser'"

@@ -1,42 +1,47 @@
-{% extends "tickets/portal/_portal_base.html" %}
-{% block title %}Your IT – VeteranOp{% endblock %}
+{% extends "tickets/portal/_base.html" %}
+{% block ptitle %}Home{% endblock %}
 {% block portal %}
-<h1>Good morning, {{ sample.first_name }}.</h1>
-<p class="lede">Here's what VeteranOp is working on for {{ sample.client }}, and anything that needs your decision.</p>
+<h1>Hello, {{ user.first_name|default:user.get_full_name|default:"there" }}.</h1>
+<p class="lede">Here's what {{ site.organization_name }} is working on for {{ user.client.name }}.</p>
 
-<section class="attention" aria-labelledby="att-title">
-  <div>
-    <h2 id="att-title">Updates are ready for your approval</h2>
-    <p>{{ sample.batch.host_count }} computers, scheduled for {{ sample.batch.window_short }}. Nothing changes until you approve.</p>
-  </div>
-  <a class="btn btn-lg" href="{% url 'tickets:preview_approval' %}">Review updates</a>
+<section class="portal-stats" aria-label="Summary">
+  <div><span class="v">{{ open_count }}</span><span class="k">Open request{{ open_count|pluralize }}</span></div>
+  <div><span class="v">{{ closed_30 }}</span><span class="k">Resolved in the last 30 days</span></div>
 </section>
+
+<div class="form-actions" style="margin-top:20px">
+  <a class="btn btn-lg" href="{% url 'portal_new' %}">Ask for help</a>
+  <a class="btn btn-lg btn-quiet" href="{% url 'portal_service_report' this_month.year this_month.month %}">This month's report</a>
+</div>
 
 <h2 class="section-title" style="margin-top:32px">Open requests</h2>
 <div class="panel">
   <ul class="list">
-    {% for r in sample.requests %}
+    {% for t in open_items %}
     <li>
-      <span class="tid"><span class="tid-bar {{ r.priority }}"></span><span class="tid-num">{{ r.number }}</span></span>
-      <div><div class="what">{{ r.title }}</div><div class="when">{{ r.update }}</div></div>
+      <span class="tid"><span class="tid-bar {{ t.priority }}"></span><span class="tid-num">{{ t.ticket_number }}</span></span>
+      <div><a class="what" href="{% url 'portal_request' t.pk %}">{{ t.title }}</a><div class="when">Updated {{ t.updated_at|date:"M j" }}</div></div>
       <span class="status open">Open</span>
     </li>
+    {% empty %}
+    <li class="meta">Nothing open right now. If something isn't working, <a href="{% url 'portal_new' %}">ask for help</a>.</li>
     {% endfor %}
   </ul>
 </div>
-<div class="form-actions" style="margin-top:12px"><button class="btn btn-quiet" type="button" disabled>Ask for help</button></div>
+{% if open_count > open_items|length %}<p class="meta" style="margin-top:8px"><a href="{% url 'portal_requests' %}">See all {{ open_count }} open requests</a></p>{% endif %}
 
-<h2 class="section-title">Reports</h2>
+{% if replies %}
+<h2 class="section-title">Latest replies from us</h2>
 <div class="panel">
   <ul class="list">
-    {% for rep in sample.reports %}
+    {% for c in replies %}
     <li>
-      <span class="event-icon" aria-hidden="true"><svg><use href="#i-doc"/></svg></span>
-      <div><div class="what">{{ rep.name }}</div><div class="when">{{ rep.summary }}</div></div>
-      <button class="btn btn-quiet" type="button" disabled>Download</button>
+      <span class="event-icon" aria-hidden="true"><svg><use href="#i-chat"/></svg></span>
+      <div><a class="what" href="{% url 'portal_request' c.item.pk %}">{{ c.item.title }}</a><div class="when">{{ c.body|truncatechars:110 }}</div></div>
+      <span class="meta nowrap">{{ c.created_at|date:"M j" }}</span>
     </li>
     {% endfor %}
   </ul>
 </div>
-<p class="fineprint">Reports are generated when you download them and aren't stored on the portal.</p>
+{% endif %}
 {% endblock %}

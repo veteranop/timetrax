@@ -1,0 +1,7 @@
+Your {{ site.organization_name }} sign-in code is:
+
+{{ code }}
+
+It works once and expires in {{ minutes }} minutes.
+
+If you didn't try to sign in, you can ignore this email. Nobody can get in without the code.

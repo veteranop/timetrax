@@ -1,0 +1,15 @@
+{% extends "tickets/portal/_base.html" %}
+{% block ptitle %}Ask for help{% endblock %}
+{% block portal %}
+<a class="crumb" href="{% url 'portal_requests' %}"><svg><use href="#i-back"/></svg>All requests</a>
+<h1>Ask for help</h1>
+<p class="lede">Tell us what's going on. We'll reply here and by email.</p>
+<form method="post" class="panel panel-body form-grid" style="margin-top:18px">{% csrf_token %}
+  {{ form.non_field_errors }}
+  <div class="field"><label for="{{ form.title.id_for_label }}">What do you need help with?</label>{{ form.title }}<span class="help">A short summary, like "Front desk printer won't print"</span>{{ form.title.errors }}</div>
+  <div class="field"><label for="{{ form.description.id_for_label }}">Details</label>{{ form.description }}<span class="help">What happened, which computer, any error message. Please leave out patient names and health details.</span>{{ form.description.errors }}</div>
+  <div class="field" style="max-width:260px"><label for="{{ form.priority.id_for_label }}">How urgent is it?</label>{{ form.priority }}{{ form.priority.errors }}</div>
+  <div class="form-actions"><button class="btn btn-lg" type="submit">Send request</button></div>
+  {% if site.support_phone %}<p class="fineprint">If you can't work at all, call us at <a href="tel:{{ site.support_phone }}">{{ site.support_phone }}</a>.</p>{% endif %}
+</form>
+{% endblock %}

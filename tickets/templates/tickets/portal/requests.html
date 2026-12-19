@@ -1,0 +1,26 @@
+{% extends "tickets/portal/_base.html" %}
+{% block ptitle %}Requests{% endblock %}
+{% block portal %}
+<div class="toolbar">
+  <h1>Requests</h1>
+  <a class="btn" href="{% url 'portal_new' %}"><svg><use href="#i-plus"/></svg>Ask for help</a>
+</div>
+<nav class="seg" aria-label="Filter" style="margin-bottom:14px">
+  <a href="?status=open" {% if status == 'open' %}aria-current="true"{% endif %}>Open</a>
+  <a href="?status=closed" {% if status == 'closed' %}aria-current="true"{% endif %}>Resolved</a>
+  <a href="?status=all" {% if status == 'all' %}aria-current="true"{% endif %}>All</a>
+</nav>
+<div class="panel">
+  <ul class="list">
+    {% for t in items %}
+    <li>
+      <span class="tid"><span class="tid-bar {{ t.priority }}"></span><span class="tid-num">{{ t.ticket_number }}</span></span>
+      <div><a class="what" href="{% url 'portal_request' t.pk %}">{{ t.title }}</a><div class="when">{% if t.status == 'closed' %}Resolved {{ t.closed_at|date:"M j, Y" }}{% else %}Opened {{ t.created_at|date:"M j, Y" }}{% endif %}</div></div>
+      <span class="status {{ t.status }}">{% if t.status == 'closed' %}Resolved{% else %}Open{% endif %}</span>
+    </li>
+    {% empty %}
+    <li class="meta">No {% if status == 'open' %}open{% elif status == 'closed' %}resolved{% endif %} requests.</li>
+    {% endfor %}
+  </ul>
+</div>
+{% endblock %}
