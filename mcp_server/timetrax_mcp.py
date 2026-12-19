@@ -159,8 +159,50 @@ def build_server(api: Api, allow_write: bool = True) -> MCPServer:
         """
         return api.call("GET", f"/reports/{slug}/", {"days": days, "months": months})
 
+    @mcp.tool(annotations=READ)
+    def list_patch_batches(status: str | None = None, client_id: int | None = None,
+                           limit: int = 25, offset: int = 0) -> dict:
+        """List patch batches and where each stands in client approval.
+
+        Args:
+            status: draft, pending (waiting on the client), approved, declined, expired,
+                cancelled, applied, verified or failed. Null for all.
+            client_id: Only this client's batches.
+            limit: 1-200 (default 25). offset: for paging.
+        """
+        return api.call("GET", "/patch-batches/", {"status": status, "client_id": client_id,
+                                                    "limit": limit, "offset": offset})
+
+    @mcp.tool(annotations=READ)
+    def get_patch_batch(batch_id: int) -> dict:
+        """Get one patch batch: its computers and changes, status, who decided and the hashes."""
+        return api.call("GET", f"/patch-batches/{batch_id}/")
+
     if not allow_write:
         return _with_docs(mcp, api)
+
+    @mcp.tool(annotations=WRITE)
+    def create_patch_batch_draft(client_id: int, title: str, hosts: list[dict], summary: str = "",
+                                 window_start: str | None = None, window_end: str | None = None,
+                                 ticket_number: str | None = None, external_ref: str | None = None) -> dict:
+        """Create a DRAFT patch batch for a person to review. This never sends anything to the
+        client and can't approve: a person presses "Send for approval" in TimeTrax.
+
+        Args:
+            client_id: The client (see list_clients).
+            title: What the client sees first, e.g. "December security updates".
+            hosts: [{"name": "Front desk PC", "role": "Workstation", "reboot": true,
+                     "changes": ["Windows security update (December)"]}]. Write changes in plain
+                     language; the client sees them exactly as written.
+            summary: Plain language: what the updates fix and why now.
+            window_start, window_end: ISO 8601 maintenance window, optional.
+            ticket_number: Attach to an existing ticket of the same client.
+            external_ref: The scanner's id for this batch.
+        """
+        body = {"client_id": client_id, "title": title, "hosts": hosts, "summary": summary,
+                "window_start": window_start, "window_end": window_end,
+                "ticket_number": ticket_number, "external_ref": external_ref}
+        return api.call("POST", "/patch-batches/", body={k: v for k, v in body.items() if v not in (None, "")})
 
     # ── write ───────────────────────────────────────────────────────────────
     @mcp.tool(annotations=WRITE)

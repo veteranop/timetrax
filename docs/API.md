@@ -57,6 +57,10 @@ Errors (always this shape, with a matching status code):
 | POST | `/tickets/{id}/worklog/` | Log work. Required: `hours` (0–24). Optional: `body`, `author` |
 | GET | `/clients/` | Clients |
 | GET | `/clients/{id}/` | One client |
+| GET | `/patch-batches/` | Patch batches. Filters: `status`, `client_id`, `external_ref`, `updated_since` |
+| POST | `/patch-batches/` | Create a **draft** batch. Required: `client_id`, `title`, `hosts`. Optional: `summary`, `window_start`, `window_end`, `ticket_number`, `external_ref` |
+| GET | `/patch-batches/{id}/` | One batch, with status, who decided, `content_hash` and `approved_hash` |
+| POST | `/patch-batches/{id}/result/` | Report the install: `status` (`applied`, `verified`, `failed`), `content_hash`, optional `note`. Only for approved batches; 409 if the hash isn't the approved one |
 | GET | `/reports/` | Canned reports and their parameters |
 | GET | `/reports/{slug}/` | Run a canned report; parameters go in the query string |
 
@@ -87,6 +91,27 @@ curl -s -X PATCH -H "Authorization: Bearer $KEY" -H "Content-Type: application/j
 # stale tickets, no update in 30 days
 curl -s -H "Authorization: Bearer $KEY" "$TT/api/v1/reports/stale/?days=30"
 ```
+
+## Patch batches and approvals
+
+The API creates drafts and reports results. It **cannot** send a batch to the client, approve
+or decline one: a person presses *Send for approval* in TimeTrax, and a client approver
+decides from the emailed link or the portal (docs/PORTAL.md). The MCP server has the same
+limits (`list_patch_batches`, `get_patch_batch`, `create_patch_batch_draft`).
+
+`hosts` is what the client sees, word for word:
+
+```json
+[{"name": "Front desk PC", "role": "Workstation", "reboot": true,
+  "changes": ["Windows security update (December)", "Microsoft Edge 131 to 132"]}]
+```
+
+When a batch is sent, its client, title, summary, hosts and window are frozen and hashed
+(`content_hash`, sha256 of canonical JSON). An approval stores the hash the approver saw as
+`approved_hash`. **Before installing, the installer must check `status == "approved"` and that
+`approved_hash` equals the hash of what it is about to install**, then report back with
+`/result/`. Statuses: `draft`, `pending`, `approved`, `declined`, `expired`, `cancelled`,
+`applied`, `verified`, `failed`.
 
 ## Canned reports
 

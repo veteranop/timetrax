@@ -4,6 +4,18 @@
 <h1>Hello, {{ user.first_name|default:user.get_full_name|default:"there" }}.</h1>
 <p class="lede">Here's what {{ site.organization_name }} is working on for {{ user.client.name }}.</p>
 
+{% if waiting %}
+<section class="waiting" aria-labelledby="waiting-title">
+  <h2 id="waiting-title">Waiting for your approval</h2>
+  <ul>
+    {% for b in waiting %}
+    <li><div><b>{{ b.title }}</b><span>{{ b.host_count }} computer{{ b.host_count|pluralize }}, answer by {{ b.expires_at|date:"M j" }}</span></div>
+      <a class="btn" href="{% url 'portal_approval' b.pk %}">Review</a></li>
+    {% endfor %}
+  </ul>
+</section>
+{% endif %}
+
 <section class="portal-stats" aria-label="Summary">
   <div><span class="v">{{ open_count }}</span><span class="k">Open request{{ open_count|pluralize }}</span></div>
   <div><span class="v">{{ closed_30 }}</span><span class="k">Resolved in the last 30 days</span></div>

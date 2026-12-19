@@ -3,7 +3,7 @@ from django.contrib.auth.admin import UserAdmin as BaseUserAdmin
 from django.utils import timezone
 from django.utils.html import format_html
 
-from .models import AuditEvent, Client, Comment, Invoice, Item, User, WorkNote
+from .models import AuditEvent, PatchBatch, Client, Comment, Invoice, Item, User, WorkNote
 
 
 def _status_badge(status, label):
@@ -22,7 +22,7 @@ class UserAdmin(BaseUserAdmin):
     list_display = ("username", "email", "role", "client", "is_staff")
     list_filter = BaseUserAdmin.list_filter + ("role", "client")
     fieldsets = BaseUserAdmin.fieldsets + (
-        ("VeteranOp", {"fields": ("role", "client"),
+        ("VeteranOp", {"fields": ("role", "client", "can_approve_changes"),
                        "description": "Client users see only their client's tickets."}),
     )
 
@@ -141,6 +141,23 @@ class AuditEventAdmin(admin.ModelAdmin):
         return False
 
     def has_change_permission(self, request, obj=None):
+        return False
+
+    def has_delete_permission(self, request, obj=None):
+        return False
+
+
+@admin.register(PatchBatch)
+class PatchBatchAdmin(admin.ModelAdmin):
+    """Read-only record. Create, send and cancel batches from the Patch approvals page."""
+    list_display = ("reference", "title", "client", "status", "sent_at", "decided_by", "decided_at")
+    list_filter = ("status", "client")
+    search_fields = ("title", "external_ref")
+
+    def get_readonly_fields(self, request, obj=None):
+        return [f.name for f in PatchBatch._meta.fields]
+
+    def has_add_permission(self, request):
         return False
 
     def has_delete_permission(self, request, obj=None):

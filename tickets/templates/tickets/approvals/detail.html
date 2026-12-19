@@ -1,0 +1,72 @@
+{% extends "tickets/base.html" %}{% load tz %}
+{% block title %}{{ batch.reference }} – TimeTrax{% endblock %}
+{% block heading %}{{ batch.reference }} {{ batch.title }}{% endblock %}
+{% block subheading %}<p class="sub"><a class="crumb" href="{% url 'tickets:approvals' %}"><svg><use href="#i-back"/></svg>All approvals</a> {% include "tickets/approvals/_status.html" %} <a href="{% url 'tickets:client_detail' batch.client_id %}">{{ batch.client.name }}</a>{% if batch.item %} &middot; <a href="{% url 'tickets:detail' batch.item_id %}">{{ batch.item.ticket_number }}</a>{% endif %}</p>{% endblock %}
+{% block actions %}
+{% if batch.status == 'draft' %}
+<a class="btn btn-quiet" href="{% url 'tickets:approval_edit' batch.pk %}">Edit</a>
+<form method="post" action="{% url 'tickets:approval_action' batch.pk %}">{% csrf_token %}
+  <button class="btn" name="action" value="send" {% if not approvers or not portal_ready %}disabled{% endif %} onclick="return confirm('Send this to {{ approvers|length }} approver{{ approvers|length|pluralize }} at {{ batch.client.name|escapejs }}? It can\'t be edited after sending.')"><svg><use href="#i-shield"/></svg>Send for approval</button>
+</form>
+{% elif batch.status == 'pending' %}
+<form method="post" action="{% url 'tickets:approval_action' batch.pk %}">{% csrf_token %}
+  <button class="btn btn-quiet" name="action" value="resend">Send email again</button>
+</form>
+{% endif %}
+{% if batch.status == 'draft' or batch.status == 'pending' %}
+<form method="post" action="{% url 'tickets:approval_action' batch.pk %}">{% csrf_token %}
+  <button class="btn btn-danger" name="action" value="cancel" onclick="return confirm('Cancel {{ batch.reference }}? Any approval links stop working.')">Cancel request</button>
+</form>
+{% endif %}
+{% endblock %}
+{% block content %}
+{% if not hash_ok %}<div class="flash error">The contents no longer match what was sent. Don't install this batch.</div>{% endif %}
+<div class="settings-grid">
+  <div>
+    {% if batch.status == 'draft' %}<p class="flash warning">This is what {{ batch.client.name }} will see. Check it, then send it for approval.</p>{% endif %}
+    {% if batch.summary %}<div class="panel panel-body"><p>{{ batch.summary|linebreaksbr }}</p></div>{% endif %}
+    {% include "tickets/approvals/_batch_body.html" %}
+  </div>
+  <div class="stack-24" style="align-self:start">
+    <section class="panel">
+      <div class="panel-head"><h2>{% if batch.status == 'draft' %}Will be sent to{% else %}Approvers{% endif %}</h2></div>
+      <div class="panel-body">
+        {% if not portal_ready %}<p class="flash warning">The client portal isn't switched on, so approval links can't be sent.</p>{% endif %}
+        <ul class="people" style="margin:-12px -20px">
+          {% for u in approvers %}<li><div><div class="p-name">{{ u.get_full_name|default:u.email }}</div><div class="p-meta">{{ u.email }}</div></div></li>
+          {% empty %}<li><div class="p-meta">No approvers at {{ batch.client.name }}. <a href="{% url 'tickets:client_detail' batch.client_id %}">Add one</a>.</div></li>{% endfor %}
+        </ul>
+      </div>
+    </section>
+    <section class="panel">
+      <div class="panel-head"><h2>Record</h2></div>
+      <div class="panel-body">
+        <dl class="kv">
+          <dt>Created</dt><dd>{{ batch.created_at|localtime|date:"M j, g:i A" }}{% if batch.created_by %} by {{ batch.created_by }}{% endif %}{% if batch.created_via == 'api' %} (API){% endif %}</dd>
+          {% if batch.external_ref %}<dt>Scanner ref</dt><dd>{{ batch.external_ref }}</dd>{% endif %}
+          {% if batch.sent_at %}<dt>Sent</dt><dd>{{ batch.sent_at|localtime|date:"M j, g:i A" }} by {{ batch.sent_by }}</dd>
+          <dt>Expires</dt><dd>{{ batch.expires_at|localtime|date:"M j, g:i A" }}</dd>
+          <dt>Content hash</dt><dd><code>{{ batch.content_hash|slice:":16" }}…</code></dd>{% endif %}
+          {% if batch.decided_at %}
+          <dt>Decision</dt><dd>{{ batch.get_status_display }} by {{ batch.decided_by.get_full_name|default:batch.decided_by.email }}</dd>
+          <dt>When</dt><dd>{{ batch.decided_at|localtime|date:"M j, g:i A" }} via {% if batch.decided_via == 'email_link' %}email link{% else %}portal{% endif %}{% if batch.decided_ip %} from {{ batch.decided_ip }}{% endif %}</dd>
+          {% if batch.decided_name %}<dt>Signed as</dt><dd>{{ batch.decided_name }}</dd>{% endif %}
+          {% if batch.decision_note %}<dt>Note</dt><dd>{{ batch.decision_note }}</dd>{% endif %}
+          {% if batch.approved_hash %}<dt>Approved hash</dt><dd><code>{{ batch.approved_hash|slice:":16" }}…</code></dd>{% endif %}
+          {% endif %}
+          {% if batch.result_at %}<dt>Result</dt><dd>{{ batch.get_status_display }}, {{ batch.result_at|localtime|date:"M j, g:i A" }}{% if batch.result_note %}: {{ batch.result_note }}{% endif %}</dd>{% endif %}
+        </dl>
+      </div>
+    </section>
+    {% if links %}
+    <section class="panel">
+      <div class="panel-head"><h2>Emails</h2></div>
+      <ul class="people">
+        {% for l in links %}<li><div><div class="p-name">{{ l.user.get_full_name|default:l.user.email }}</div>
+          <div class="p-meta">Sent {{ l.created_at|localtime|date:"M j, g:i A" }} &middot; {% if l.first_opened_at %}opened {{ l.open_count }} time{{ l.open_count|pluralize }}, first {{ l.first_opened_at|localtime|date:"M j, g:i A" }}{% else %}not opened{% endif %}{% if l.revoked_at %} &middot; link closed{% endif %}</div></div></li>{% endfor %}
+      </ul>
+    </section>
+    {% endif %}
+  </div>
+</div>
+{% endblock %}

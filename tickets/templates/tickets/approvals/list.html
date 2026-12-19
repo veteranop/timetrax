@@ -1,0 +1,30 @@
+{% extends "tickets/base.html" %}{% load tz %}
+{% block title %}Patch approvals – TimeTrax{% endblock %}
+{% block heading %}Patch approvals{% endblock %}
+{% block subheading %}<p class="sub">Updates waiting on, or decided by, a client approver.</p>{% endblock %}
+{% block actions %}<a class="btn" href="{% url 'tickets:approval_new' %}"><svg><use href="#i-plus"/></svg>New approval request</a>{% endblock %}
+{% block content %}
+<nav class="seg" aria-label="Filter" style="margin-bottom:14px">
+  <a href="?show=open" {% if show == 'open' %}aria-current="true"{% endif %}>In progress</a>
+  <a href="?show=done" {% if show == 'done' %}aria-current="true"{% endif %}>Finished</a>
+  <a href="?show=all" {% if show == 'all' %}aria-current="true"{% endif %}>All</a>
+</nav>
+<div class="panel table-wrap">
+  <table class="grid">
+    <thead><tr><th scope="col">Request</th><th scope="col">Client</th><th scope="col">Status</th><th scope="col">Window</th><th scope="col">Decision</th></tr></thead>
+    <tbody>
+      {% for b in batches %}
+      <tr>
+        <td><a href="{% url 'tickets:approval_detail' b.pk %}"><b>{{ b.reference }}</b> {{ b.title }}</a><div class="meta">{{ b.host_count }} computer{{ b.host_count|pluralize }}, {{ b.change_count }} change{{ b.change_count|pluralize }}{% if b.created_via == 'api' %}, from the scanner{% endif %}</div></td>
+        <td>{{ b.client.name }}</td>
+        <td>{% include "tickets/approvals/_status.html" with batch=b %}</td>
+        <td>{% if b.window_start %}{{ b.window_start|localtime|date:"M j, g:i A" }}{% else %}<span class="meta">When approved</span>{% endif %}</td>
+        <td>{% if b.decided_at %}{{ b.decided_by.get_full_name|default:b.decided_by.email }}, {{ b.decided_at|localtime|date:"M j" }}{% elif b.status == 'pending' %}<span class="meta">Due {{ b.expires_at|localtime|date:"M j, g:i A" }}</span>{% endif %}</td>
+      </tr>
+      {% empty %}
+      <tr><td colspan="5" class="meta">Nothing here. Create a request, or have the scanner send drafts over the API.</td></tr>
+      {% endfor %}
+    </tbody>
+  </table>
+</div>
+{% endblock %}

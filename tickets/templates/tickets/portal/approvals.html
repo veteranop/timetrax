@@ -1,0 +1,20 @@
+{% extends "tickets/portal/_base.html" %}{% load tz %}
+{% block ptitle %}Approvals{% endblock %}
+{% block portal %}
+<h1>Approvals</h1>
+<p class="lede">Updates we've asked to install{% if not user.can_approve_changes %}. Someone at {{ user.client.name }} with approval rights decides on these{% endif %}.</p>
+<div class="panel" style="margin-top:16px">
+  <ul class="list">
+    {% for b in batches %}
+    <li>
+      <span class="tid"><span class="tid-num">{{ b.reference }}</span></span>
+      <div><a class="what" href="{% url 'portal_approval' b.pk %}">{{ b.title }}</a>
+        <div class="when">{{ b.host_count }} computer{{ b.host_count|pluralize }}{% if b.status == 'pending' %}, answer by {{ b.expires_at|localtime|date:"M j" }}{% elif b.decided_at %}, {{ b.get_status_display|lower }} by {{ b.decided_by.get_full_name|default:b.decided_by.email }} {{ b.decided_at|localtime|date:"M j" }}{% endif %}</div></div>
+      {% include "tickets/approvals/_status.html" with batch=b %}
+    </li>
+    {% empty %}
+    <li class="meta">Nothing yet. When we need your OK to install updates, it will show up here and in your email.</li>
+    {% endfor %}
+  </ul>
+</div>
+{% endblock %}

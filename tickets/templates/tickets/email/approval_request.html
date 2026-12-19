@@ -1,0 +1,15 @@
+{% load tz %}<div style="font-family:system-ui,-apple-system,Segoe UI,Roboto,Arial,sans-serif;max-width:520px;margin:0 auto;padding:24px;color:#1d2733;line-height:1.5">
+  <p style="margin:0 0 4px;color:#6f7c89;font-size:13px">{{ site.organization_name }} &middot; {{ batch.reference }}</p>
+  <h1 style="font-size:20px;margin:0 0 12px">Approval needed: {{ batch.title }}</h1>
+  <p style="margin:0 0 16px">Hi {{ user.first_name|default:"there" }}, we'd like to install updates on {{ batch.host_count }} computer{{ batch.host_count|pluralize }} at {{ batch.client.name }}. Nothing is installed until someone approves.</p>
+  <table role="presentation" cellpadding="0" cellspacing="0" style="margin:0 0 16px;font-size:14px;border-collapse:collapse">
+    <tr><td style="padding:2px 16px 2px 0;color:#6f7c89">When</td><td style="padding:2px 0">{% if batch.window_start %}{{ batch.window_start|localtime|date:"D, M j, g:i A" }}{% if batch.window_end %} to {{ batch.window_end|localtime|date:"g:i A" }}{% endif %}{% else %}As soon as it's approved{% endif %}</td></tr>
+    <tr><td style="padding:2px 16px 2px 0;color:#6f7c89">Restarts</td><td style="padding:2px 0">{% if batch.reboot_count %}{{ batch.reboot_count }} of {{ batch.host_count }} computer{{ batch.host_count|pluralize }}{% else %}None{% endif %}</td></tr>
+    <tr><td style="padding:2px 16px 2px 0;color:#6f7c89">Answer by</td><td style="padding:2px 0">{{ batch.expires_at|localtime|date:"D, M j, g:i A" }}</td></tr>
+  </table>
+  <table role="presentation" cellpadding="0" cellspacing="0" style="margin:0 0 20px"><tr><td style="border-radius:8px;background:#1f6e43">
+    <a href="{{ url }}" style="display:inline-block;padding:13px 24px;color:#ffffff;font-weight:600;text-decoration:none;font-size:16px;border-radius:8px">Review the updates</a>
+  </td></tr></table>
+  <p style="margin:0 0 8px;color:#4a5765;font-size:14px">The button opens this request only. You'll see exactly what will change, then choose Approve or Decline.</p>
+  <p style="margin:0;color:#6f7c89;font-size:13px">This link is just for you; please don't forward it. We will never ask for a password by email. If you weren't expecting this, call us{% if site.support_phone %} at {{ site.support_phone }}{% endif %}.</p>
+</div>

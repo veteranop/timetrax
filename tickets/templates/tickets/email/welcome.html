@@ -1,0 +1,9 @@
+<div style="font-family:system-ui,-apple-system,Segoe UI,Roboto,Arial,sans-serif;max-width:520px;margin:0 auto;padding:24px;color:#1d2733;line-height:1.5">
+  <h1 style="font-size:20px;margin:0 0 12px">Your {{ site.organization_name }} client portal</h1>
+  <p style="margin:0 0 12px">Hi {{ user.first_name|default:"there" }}, you can now see {{ user.client.name }}'s IT requests online, open new ones and print monthly reports.{% if user.can_approve_changes %} When we need an OK to install updates, you'll get an email with a button to review and approve them.{% endif %}</p>
+  <table role="presentation" cellpadding="0" cellspacing="0" style="margin:0 0 16px"><tr><td style="border-radius:8px;background:#1f6e43">
+    <a href="{{ url }}" style="display:inline-block;padding:12px 22px;color:#ffffff;font-weight:600;text-decoration:none;border-radius:8px">Open the portal</a>
+  </td></tr></table>
+  <p style="margin:0 0 12px">There's no password. Enter this email address ({{ user.email }}) and we'll send you a 6-digit code each time you sign in.</p>
+  <p style="margin:0;color:#6f7c89;font-size:13px">Bookmark {{ url }}. We'll never ask for a password by email.{% if site.support_phone %} Questions? Call {{ site.support_phone }}.{% endif %}</p>
+</div>

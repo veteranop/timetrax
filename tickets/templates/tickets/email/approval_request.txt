@@ -1,0 +1,13 @@
+{% load tz %}Approval needed: {{ batch.title }} ({{ batch.reference }})
+
+Hi {{ user.first_name|default:"there" }}, we'd like to install updates on {{ batch.host_count }} computer{{ batch.host_count|pluralize }} at {{ batch.client.name }}. Nothing is installed until someone approves.
+
+When: {% if batch.window_start %}{{ batch.window_start|localtime|date:"D, M j, g:i A" }}{% if batch.window_end %} to {{ batch.window_end|localtime|date:"g:i A" }}{% endif %}{% else %}As soon as it's approved{% endif %}
+Restarts: {% if batch.reboot_count %}{{ batch.reboot_count }} of {{ batch.host_count }}{% else %}None{% endif %}
+Answer by: {{ batch.expires_at|localtime|date:"D, M j, g:i A" }}
+
+Review the updates:
+{{ url }}
+
+This link is just for you; please don't forward it. We will never ask for a password by email.
+{{ site.organization_name }}{% if site.support_phone %} - {{ site.support_phone }}{% endif %}

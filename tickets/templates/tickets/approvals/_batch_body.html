@@ -1,0 +1,21 @@
+{% load tz %}
+<div class="window-card">
+  <div><div class="k">When</div><div class="v">{% if batch.window_start %}{{ batch.window_start|localtime|date:"D, M j, g:i A" }}{% if batch.window_end %} to {{ batch.window_end|localtime|date:"g:i A" }}{% endif %}{% else %}As soon as approved{% endif %}</div></div>
+  <div><div class="k">Restarts</div><div class="v">{% if batch.reboot_count %}{{ batch.reboot_count }} of {{ batch.host_count }} computer{{ batch.host_count|pluralize }}{% else %}None{% endif %}</div></div>
+  <div><div class="k">{% if batch.status == 'pending' or batch.status == 'draft' %}Answer by{% else %}Changes{% endif %}</div><div class="v">{% if batch.status == 'pending' %}{{ batch.expires_at|localtime|date:"D, M j, g:i A" }}{% elif batch.status == 'draft' %}Set when sent{% else %}{{ batch.change_count }} on {{ batch.host_count }} computer{{ batch.host_count|pluralize }}{% endif %}</div></div>
+</div>
+
+<h2 class="section-title">What will change</h2>
+<div class="panel">
+  {% for h in batch.hosts %}
+  <div class="host">
+    <div class="host-head">
+      <div><span class="host-name">{{ h.name }}</span>{% if h.role %} <span class="host-role">{{ h.role }}</span>{% endif %}</div>
+      <span class="reboot {% if h.reboot %}yes{% else %}no{% endif %}">{% if h.reboot %}Restart needed{% else %}No restart{% endif %}</span>
+    </div>
+    <ul>{% for c in h.changes %}<li>{{ c }}</li>{% endfor %}</ul>
+  </div>
+  {% empty %}
+  <div class="empty"><p>No computers listed yet.</p></div>
+  {% endfor %}
+</div>

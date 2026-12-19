@@ -1,0 +1,37 @@
+{% extends "tickets/base.html" %}
+{% block title %}Clients – TimeTrax{% endblock %}
+{% block heading %}Clients{% endblock %}
+{% block subheading %}<p class="sub">Each client's portal users and who can approve updates.</p>{% endblock %}
+{% block actions %}<a class="btn" href="#add-client" onclick="document.getElementById('add-client').open=true"><svg><use href="#i-plus"/></svg>Add client</a>{% endblock %}
+{% block content %}
+<details class="panel" id="add-client" {% if show_form %}open{% endif %} style="margin-bottom:20px">
+  <summary class="panel-head"><h2>Add a client</h2></summary>
+  <form method="post" class="panel-body form-grid">{% csrf_token %}
+    {{ form.non_field_errors }}
+    <div class="form-2">{% include "tickets/_field.html" with f=form.name %}{% include "tickets/_field.html" with f=form.billing_mode %}</div>
+    <div class="form-2">{% include "tickets/_field.html" with f=form.hourly_rate %}{% include "tickets/_field.html" with f=form.contact_name %}</div>
+    <div class="form-2">{% include "tickets/_field.html" with f=form.contact_email %}{% include "tickets/_field.html" with f=form.contact_phone %}</div>
+    {% include "tickets/_field.html" with f=form.notes %}
+    <div class="form-actions"><button class="btn" type="submit">Add client</button></div>
+  </form>
+</details>
+
+<div class="panel table-wrap">
+  <table class="grid">
+    <thead><tr><th scope="col">Client</th><th scope="col">Billing</th><th scope="col" class="r">Portal users</th><th scope="col" class="r">Approvers</th><th scope="col" class="r">Open tickets</th></tr></thead>
+    <tbody>
+      {% for c in clients %}
+      <tr>
+        <td><a href="{% url 'tickets:client_detail' c.pk %}"><b>{{ c.name }}</b></a>{% if c.contact_name %} <span class="meta">{{ c.contact_name }}</span>{% endif %}</td>
+        <td>{{ c.get_billing_mode_display }}</td>
+        <td class="r num">{{ c.portal_users }}</td>
+        <td class="r num">{% if c.approvers %}{{ c.approvers }}{% else %}<span class="meta">None</span>{% endif %}</td>
+        <td class="r num">{{ c.open_tickets }}</td>
+      </tr>
+      {% empty %}
+      <tr><td colspan="5" class="meta">No clients yet. Add your first one above.</td></tr>
+      {% endfor %}
+    </tbody>
+  </table>
+</div>
+{% endblock %}

@@ -26,9 +26,9 @@
       <a class="nav-link" href="{% url 'tickets:reports' %}" {% if url_name == 'reports' %}aria-current="page"{% endif %}><svg><use href="#i-chart"/></svg>Reports</a>
       {% if user.is_operator %}
       <a class="nav-link" href="{% url 'tickets:billing' %}" {% if url_name == 'billing' %}aria-current="page"{% endif %}><svg><use href="#i-bill"/></svg>Billing</a>
-      <span class="rail-group">Client portal preview</span>
-      <a class="nav-link" href="{% url 'tickets:preview_portal' %}" {% if url_name == 'preview_portal' %}aria-current="page"{% endif %}><svg><use href="#i-home"/></svg>Client home</a>
-      <a class="nav-link" href="{% url 'tickets:preview_approval' %}" {% if url_name == 'preview_approval' %}aria-current="page"{% endif %}><svg><use href="#i-shield"/></svg>Patch approval</a>
+      <span class="rail-group">Clients</span>
+      <a class="nav-link" href="{% url 'tickets:clients' %}" {% if url_name == 'clients' or url_name == 'client_detail' %}aria-current="page"{% endif %}><svg><use href="#i-home"/></svg>Clients</a>
+      <a class="nav-link" href="{% url 'tickets:approvals' %}" {% if url_name == 'approvals' or url_name == 'approval_detail' or url_name == 'approval_new' or url_name == 'approval_edit' %}aria-current="page"{% endif %}><svg><use href="#i-shield"/></svg>Patch approvals{% if pending_approvals %} <span class="count">{{ pending_approvals }}</span>{% endif %}</a>
       {% endif %}
       {% if user.is_superuser %}
       <span class="rail-group">System</span>

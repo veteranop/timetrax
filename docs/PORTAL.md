@@ -99,27 +99,56 @@ sudo -u timetrax bash -c 'cd /opt/timetrax && set -a && . .env && set +a && \
   DJANGO_SETTINGS_MODULE=config.settings_prod .venv/bin/python manage.py sendtestemail you@example.com'
 ```
 
-### 4. Invite a client user
+### 4. Add clients and their people
 
-In the staff app's admin (`https://<vpn address>/admin/`), add a user:
+In the staff app, open **Clients** in the left menu.
 
-- **Username:** anything unique
-- **Email:** the address they will sign in with (one account per address)
-- **Role:** Client
-- **Client:** their organisation
-- **Staff status / Superuser:** off
-- **Password:** leave unusable — clients never have one
-
-Then tell them to go to `https://portal.example.com` and enter their email.
-
-To remove access, untick **Active** on the user. Existing sessions stop working on their
-next request.
+- **Add client** creates the organisation.
+- On a client's page, **Add a person** with their name and email. Tick **Can approve
+  updates** for whoever signs off on patching (for example the office manager). Leave
+  **Email them a welcome message** on to send the portal link and sign-in instructions.
+  No password is ever created or sent.
+- Each address can belong to one active person only.
+- **Make approver / Remove approver**, **Send welcome** and **Turn off** are on each person's
+  row. Turning someone off ends their portal access on their next click and kills any
+  approval links they hold.
 
 ### 5. Link it from your website
 
 Add a "Client portal" link that points to `https://portal.example.com/` in your site's
 navigation (for a WordPress site, a custom link in the menu editor). Nothing else on the
 website changes; the portal runs entirely on the TimeTrax server.
+
+## Patch approvals
+
+1. A draft is created, either on **Patch approvals → New approval request** (type one
+   computer per line and its changes underneath, starting with `-`; add `[restart]` if it
+   will restart) or by the scanner over the API.
+2. Check the draft. It shows exactly what the client will see and who it will go to.
+   **Send for approval** freezes it, opens a ticket if none is linked, and emails each approver.
+3. The email's **Review the updates** button opens that one request. No sign-in is needed
+   and nothing changes just by opening it (mail scanners open links too). To approve, the
+   approver types their full name and presses **Approve updates**. **Decline** needs no name.
+   Approvers who are signed in also see it on the portal home page and under **Approvals**.
+4. The decision is stored with who, the typed name, time, IP address, how (email link or
+   portal) and the hash of the content they saw. Every link for that request stops working,
+   a note goes on the ticket, and a confirmation email goes to the client's approvers and to
+   whoever sent it ("If this wasn't you, call us").
+
+Rules:
+
+- Links are per person, stored only as a keyed hash, and expire after 7 days
+  (`APPROVAL_LINK_DAYS`) or when the maintenance window starts, whichever is first.
+  **Send email again** replaces older links.
+- Once sent, a request can't be edited. Cancel it and make a new one.
+- People without approval rights can view a request in the portal but can't decide.
+- Neither the API nor the MCP server can send, approve or decline.
+- Whoever installs must check the batch is approved and `approved_hash` matches what it
+  installs (docs/API.md).
+
+Anyone holding an approver's email can open their link, so tell approvers not to forward
+these emails. The confirmation email is the safety net: the approver hears about every
+decision made with their link.
 
 ## Before real clients use it
 
@@ -132,6 +161,5 @@ website changes; the portal runs entirely on the TimeTrax server.
 
 ## Not in this release
 
-- Approving a patch batch from the portal (the approval page is a preview only).
 - MFA for staff accounts.
 - Per-site API keys for on-site machines.

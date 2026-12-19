@@ -3,7 +3,7 @@ from django.contrib.auth import get_user_model
 from django.contrib.auth.forms import PasswordResetForm
 from django.db.models import Q
 
-from .models import BackupLocation, Comment, Item, SiteSettings, WorkNote
+from .models import BackupLocation, Client, Comment, Item, SiteSettings, WorkNote
 
 
 class TicketForm(forms.ModelForm):
@@ -136,3 +136,82 @@ class BackupLocationForm(forms.ModelForm):
         except BackupError as e:
             raise forms.ValidationError(str(e))
         return path.strip().strip("/")
+
+
+# ── Clients and their portal users (operators only) ──────────────────────────
+
+class ClientForm(forms.ModelForm):
+    class Meta:
+        model = Client
+        fields = ["name", "billing_mode", "hourly_rate", "contact_name", "contact_email", "contact_phone",
+                  "stripe_subscription_id", "notes"]
+        widgets = {"notes": forms.Textarea(attrs={"rows": 3})}
+        labels = {"contact_name": "Main contact", "contact_email": "Contact email",
+                  "contact_phone": "Contact phone", "stripe_subscription_id": "Stripe subscription id"}
+
+
+class PortalUserForm(forms.Form):
+    first_name = forms.CharField(max_length=150)
+    last_name = forms.CharField(max_length=150)
+    email = forms.EmailField(help_text="They sign in to the portal with this address.")
+    can_approve_changes = forms.BooleanField(
+        required=False, label="Can approve updates",
+        help_text="Gets patch approval emails and can approve or decline them.")
+    send_welcome = forms.BooleanField(
+        required=False, initial=True, label="Email them a welcome message",
+        help_text="Tells them the portal address and how to sign in. No password is sent.")
+
+    def clean_email(self):
+        email = self.cleaned_data["email"].strip().lower()
+        if get_user_model().objects.filter(email__iexact=email, is_active=True).exists():
+            raise forms.ValidationError("Someone already uses this address. Each person needs their own.")
+        return email
+
+
+class PatchBatchForm(forms.Form):
+    """Staff form for a draft batch. Changes are typed as a simple list (see approvals.parse_hosts_text)."""
+    client = forms.ModelChoiceField(queryset=None)
+    ticket_number = forms.CharField(required=False, max_length=12, label="Ticket number",
+                                    help_text="Optional. Leave empty to open a ticket when you send it.")
+    title = forms.CharField(max_length=200, help_text="What the client sees first, e.g. December security updates.")
+    summary = forms.CharField(required=False, widget=forms.Textarea(attrs={"rows": 3}),
+                              help_text="Plain language: what these fix and why now.")
+    window_start = forms.DateTimeField(required=False, label="Window starts",
+                                       widget=forms.DateTimeInput(attrs={"type": "datetime-local"}),
+                                       input_formats=["%Y-%m-%dT%H:%M", "%Y-%m-%d %H:%M"])
+    window_end = forms.DateTimeField(required=False, label="Window ends",
+                                     widget=forms.DateTimeInput(attrs={"type": "datetime-local"}),
+                                     input_formats=["%Y-%m-%dT%H:%M", "%Y-%m-%d %H:%M"])
+    hosts_text = forms.CharField(
+        label="Computers and changes", widget=forms.Textarea(attrs={"rows": 10, "class": "mono",
+            "placeholder": "Front desk PC | Workstation [restart]\n- Windows security update (December)\n- Microsoft Edge 131 to 132\nExam room 2 PC\n- Google Chrome 131 to 132"}),
+        help_text="One computer per line, its changes underneath starting with '-'. Add [restart] if it will restart.")
+
+    def __init__(self, *args, **kwargs):
+        super().__init__(*args, **kwargs)
+        self.fields["client"].queryset = Client.objects.order_by("name")
+
+    def clean(self):
+        from .approvals import parse_hosts_text
+        data = super().clean()
+        hosts, errors = parse_hosts_text(data.get("hosts_text", ""))
+        if errors:
+            self.add_error("hosts_text", errors)
+        elif not hosts:
+            self.add_error("hosts_text", "Add at least one computer.")
+        data["hosts"] = hosts
+        start, end = data.get("window_start"), data.get("window_end")
+        if end and not start:
+            self.add_error("window_start", "Set a start time too.")
+        if start and end and end <= start:
+            self.add_error("window_end", "Must be after the start.")
+        num = (data.get("ticket_number") or "").strip().upper()
+        data["item"] = None
+        if num:
+            item = Item.objects.filter(ticket_number=num).first()
+            if not item:
+                self.add_error("ticket_number", "No ticket with that number.")
+            elif data.get("client") and item.client_id != data["client"].pk:
+                self.add_error("ticket_number", "That ticket belongs to a different client.")
+            data["item"] = item
+        return data

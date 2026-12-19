@@ -695,7 +695,11 @@ class McpServerTests(TestCase):
         from asgiref.sync import async_to_sync
         tools = {t.name: t for t in async_to_sync(self.m.build_server(self._api()).list_tools)()}
         self.assertEqual(set(tools), {"list_tickets", "get_ticket", "list_clients", "list_reports", "run_report",
-                                      "create_ticket", "update_ticket", "add_comment", "log_work"})
+                                      "create_ticket", "update_ticket", "add_comment", "log_work",
+                                      "list_patch_batches", "get_patch_batch", "create_patch_batch_draft"})
+        # No tool can send, approve, decline or report an install: those stay with people and the installer.
+        for forbidden in ("approve", "decline", "send", "result", "apply"):
+            self.assertFalse([n for n in tools if forbidden in n], forbidden)
         for t in tools.values():
             self.assertTrue(t.description and len(t.description) > 30, t.name)
         self.assertTrue(tools["list_tickets"].annotations.read_only_hint)
@@ -705,7 +709,9 @@ class McpServerTests(TestCase):
         from asgiref.sync import async_to_sync
         names = {t.name for t in async_to_sync(self.m.build_server(self._api(), allow_write=False).list_tools)()}
         self.assertNotIn("log_work", names)
+        self.assertNotIn("create_patch_batch_draft", names)
         self.assertIn("run_report", names)
+        self.assertIn("get_patch_batch", names)
 
     def test_api_wrapper_round_trip(self):
         api = self._api()

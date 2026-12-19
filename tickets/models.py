@@ -23,6 +23,11 @@ class User(AbstractUser):
         "Client", on_delete=models.PROTECT, null=True, blank=True, related_name="users",
         help_text="Required for client users: the only customer whose tickets they can see.",
     )
+    # Client users only: may approve or decline patch batches for their client.
+    can_approve_changes = models.BooleanField(
+        default=False,
+        help_text="Client users: receives patch approval requests and can approve or decline them.",
+    )
 
     def __str__(self):
         return self.get_full_name() or self.username
@@ -443,3 +448,158 @@ class LoginCode(models.Model):
 
     class Meta:
         ordering = ["-created_at"]
+
+
+def canonical_hash(payload) -> str:
+    """sha256 of a canonical JSON rendering (sorted keys, no whitespace)."""
+    import hashlib
+    import json
+    return hashlib.sha256(json.dumps(payload, sort_keys=True, separators=(",", ":"), default=str).encode()).hexdigest()
+
+
+def _utc_iso(dt):
+    import datetime as _dt
+    return dt.astimezone(_dt.timezone.utc).isoformat() if dt else None
+
+
+class PatchBatch(models.Model):
+    """A set of updates for one client that needs a client approver's OK before it is installed.
+
+    Once sent for approval the content is frozen: ``content_hash`` covers the client, title,
+    summary, hosts/changes and the maintenance window. An approval records the hash that was
+    shown, and whoever applies the batch must check it still matches (VulnShield does).
+    """
+
+    class Status(models.TextChoices):
+        DRAFT = "draft", "Draft"
+        PENDING = "pending", "Waiting for approval"
+        APPROVED = "approved", "Approved"
+        DECLINED = "declined", "Declined"
+        EXPIRED = "expired", "Expired"
+        CANCELLED = "cancelled", "Cancelled"
+        APPLIED = "applied", "Installed"
+        VERIFIED = "verified", "Installed and verified"
+        FAILED = "failed", "Install failed"
+
+    FROZEN = ("client_id", "title", "summary", "hosts", "window_start", "window_end")
+
+    client = models.ForeignKey(Client, on_delete=models.PROTECT, related_name="patch_batches")
+    item = models.ForeignKey(Item, on_delete=models.SET_NULL, null=True, blank=True, related_name="patch_batches",
+                             help_text="Ticket this batch belongs to. One is opened when it's sent, if empty.")
+    title = models.CharField(max_length=200)
+    summary = models.TextField(blank=True, help_text="Plain language: what these updates fix and why now.")
+    # [{"name": "Front desk PC", "role": "Workstation", "reboot": true,
+    #   "changes": ["Windows security update (December)", "Microsoft Edge 131 to 132"]}]
+    hosts = models.JSONField(default=list)
+    window_start = models.DateTimeField(null=True, blank=True)
+    window_end = models.DateTimeField(null=True, blank=True)
+    external_ref = models.CharField(max_length=80, blank=True, help_text="Id in the scanner (e.g. VulnShield).")
+
+    status = models.CharField(max_length=12, choices=Status.choices, default=Status.DRAFT, db_index=True)
+    content_hash = models.CharField(max_length=64, blank=True)
+
+    created_by = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.SET_NULL, null=True, blank=True,
+                                   related_name="+")
+    created_via = models.CharField(max_length=10, default="staff")  # staff | api
+    created_at = models.DateTimeField(auto_now_add=True)
+    updated_at = models.DateTimeField(auto_now=True)
+
+    sent_at = models.DateTimeField(null=True, blank=True)
+    sent_by = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.SET_NULL, null=True, blank=True,
+                                related_name="+")
+    expires_at = models.DateTimeField(null=True, blank=True)
+
+    decided_at = models.DateTimeField(null=True, blank=True)
+    decided_by = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.SET_NULL, null=True, blank=True,
+                                   related_name="+")
+    decided_name = models.CharField(max_length=200, blank=True)  # name typed as the signature
+    decided_via = models.CharField(max_length=12, blank=True)    # email_link | portal
+    decided_ip = models.GenericIPAddressField(null=True, blank=True)
+    decision_note = models.TextField(blank=True)
+    approved_hash = models.CharField(max_length=64, blank=True)
+
+    result_at = models.DateTimeField(null=True, blank=True)
+    result_note = models.TextField(blank=True)
+
+    class Meta:
+        ordering = ["-created_at"]
+
+    def __str__(self):
+        return f"{self.reference} {self.title}"
+
+    @property
+    def reference(self):
+        return f"PB-{self.pk:04d}" if self.pk else "PB-new"
+
+    def content(self):
+        return {
+            "client_id": self.client_id, "title": self.title, "summary": self.summary, "hosts": self.hosts,
+            # UTC so the hash is the same before and after a database round trip.
+            "window_start": _utc_iso(self.window_start),
+            "window_end": _utc_iso(self.window_end),
+        }
+
+    def compute_hash(self):
+        return canonical_hash(self.content())
+
+    @property
+    def is_frozen(self):
+        return self.status != self.Status.DRAFT
+
+    @property
+    def is_open_for_decision(self):
+        return self.status == self.Status.PENDING and not self.is_past_expiry
+
+    @property
+    def is_past_expiry(self):
+        return bool(self.expires_at and timezone.now() >= self.expires_at)
+
+    @property
+    def host_count(self):
+        return len(self.hosts or [])
+
+    @property
+    def change_count(self):
+        return sum(len(h.get("changes") or []) for h in self.hosts or [])
+
+    @property
+    def reboot_count(self):
+        return sum(1 for h in self.hosts or [] if h.get("reboot"))
+
+    def save(self, *args, **kwargs):
+        # Frozen content can't change after sending: the approval would no longer match.
+        if self.pk and self.content_hash and self.is_frozen and self.compute_hash() != self.content_hash:
+            raise ValueError("This batch was sent for approval; its contents can't be changed. Cancel it and make a new one.")
+        super().save(*args, **kwargs)
+
+    def refresh_expiry(self):
+        """Lazily mark a pending batch expired once its deadline passes."""
+        if self.status == self.Status.PENDING and self.is_past_expiry:
+            self.status = self.Status.EXPIRED
+            self.save(update_fields=["status", "updated_at"])
+            self.links.filter(revoked_at__isnull=True).update(revoked_at=timezone.now())
+        return self
+
+
+class ApprovalLink(models.Model):
+    """A per-recipient review link emailed for one batch. Only a keyed hash of the token is kept.
+
+    Opening the link shows that one batch and nothing else; it does not sign the person in to
+    the portal. Links die when the batch is decided, cancelled or expires.
+    """
+
+    batch = models.ForeignKey(PatchBatch, on_delete=models.CASCADE, related_name="links")
+    user = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.CASCADE, related_name="approval_links")
+    token_hash = models.CharField(max_length=64, unique=True)
+    created_at = models.DateTimeField(auto_now_add=True)
+    expires_at = models.DateTimeField()
+    first_opened_at = models.DateTimeField(null=True, blank=True)
+    open_count = models.PositiveIntegerField(default=0)
+    revoked_at = models.DateTimeField(null=True, blank=True)
+
+    class Meta:
+        ordering = ["-created_at"]
+
+    @property
+    def is_live(self):
+        return self.revoked_at is None and timezone.now() < self.expires_at
