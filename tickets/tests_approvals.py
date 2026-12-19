@@ -106,6 +106,17 @@ class SendTests(ApprovalBase):
         with self.assertRaises(approvals.ApprovalError):
             approvals.send_for_approval(past, self.staff)
 
+    def test_decision_lock_does_not_join_the_nullable_item(self):
+        # PostgreSQL refuses FOR UPDATE on the nullable side of an outer join, so a
+        # locked query that select_related the nullable item failed every approve /
+        # decline in production while SQLite (CI) happily accepted it. Lock only the
+        # batch row plus the required client FK (inner join).
+        q = approvals.locked_batch_queryset(1).query
+        self.assertTrue(q.select_for_update)
+        self.assertIsInstance(q.select_related, dict)
+        self.assertIn("client", q.select_related)
+        self.assertNotIn("item", q.select_related)
+
 
 class EmailLinkTests(ApprovalBase):
     def setUp(self):
