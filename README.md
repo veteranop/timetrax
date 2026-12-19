@@ -54,6 +54,24 @@ Bearer-token REST API works just as well from an n8n workflow, an
 OpenClaw-style agent loop, or any other automation that can send an HTTP
 request.
 
+## Access and tenants
+
+Every page goes through one tenant boundary, `Item.objects.for_user(user)`:
+
+| Role | Sees | Can |
+|---|---|---|
+| Operator (also staff/superuser) | everything | everything, including billing and the admin |
+| Contractor | tickets assigned to them | log work, comment, close/reopen those tickets |
+| Client | their own client's tickets only | open requests, reply, edit their own replies |
+
+- Set a client user's **client** in the admin (Users → VeteranOp section). A client user
+  with no client sees nothing.
+- Clients don't see work notes, hours, billing mode, or agent/system comments.
+- Anything outside a user's scope returns **404**, so ticket ids from other clients can't
+  be confirmed to exist. `TenantIsolationTests` in `tickets/tests.py` enforces this.
+- The REST API key is an integration credential with full access; keep it to trusted
+  automation.
+
 ## Setup
 
 ```bash

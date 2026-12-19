@@ -222,3 +222,132 @@ class UiPagesTests(TestCase):
 
     def test_login_page_renders(self):
         self.assertEqual(self.client.get("/login/").status_code, 200)
+
+
+class TenantIsolationTests(TestCase):
+    """The tenant boundary. Client A must never read or change client B's data,
+    through any page, and failures must look like 404s (no existence leak)."""
+
+    def setUp(self):
+        from .models import Client, Comment, Item, User, WorkNote
+        self.a = Client.objects.create(name="Clinic A")
+        self.b = Client.objects.create(name="Clinic B")
+        self.op = User.objects.create_user("op", password="pw", role=User.Role.OPERATOR)
+        self.ua = User.objects.create_user("ua", password="pw", role=User.Role.CLIENT, client=self.a)
+        self.ub = User.objects.create_user("ub", password="pw", role=User.Role.CLIENT, client=self.b)
+        self.orphan = User.objects.create_user("orphan", password="pw", role=User.Role.CLIENT)
+        self.con = User.objects.create_user("con", password="pw", role=User.Role.CONTRACTOR)
+        self.ta = Item.objects.create(title="A printer", client=self.a)
+        self.tb = Item.objects.create(title="B secret server", client=self.b, assignee=self.con)
+        self.wb = WorkNote.objects.create(item=self.tb, author=self.op, body="B internal note", hours=1)
+        self.wa = WorkNote.objects.create(item=self.ta, author=self.op, body="A internal note", hours=1)
+        self.cb = Comment.objects.create(item=self.tb, author=self.ub, body="B comment")
+        self.agent_a = Comment.objects.create(item=self.ta, source=Comment.Source.HERMES, body="A agent triage")
+        self.human_a = Comment.objects.create(item=self.ta, author=self.op, body="A visible reply")
+
+    def login(self, name):
+        self.client.logout()
+        self.assertTrue(self.client.login(username=name, password="pw"))
+
+    # ── reading ──
+    def test_client_list_shows_only_own_tickets(self):
+        self.login("ua")
+        r = self.client.get("/?status=all")
+        self.assertContains(r, "A printer")
+        self.assertNotContains(r, "B secret server")
+        self.assertNotContains(r, "Clinic B")
+        # a forged client filter doesn't widen the view
+        r = self.client.get(f"/?status=all&client={self.b.pk}")
+        self.assertNotContains(r, "B secret server")
+
+    def test_client_cannot_open_other_tenant_ticket(self):
+        self.login("ua")
+        self.assertEqual(self.client.get(f"/ticket/{self.tb.pk}/").status_code, 404)
+        self.assertEqual(self.client.get(f"/ticket/{self.ta.pk}/").status_code, 200)
+
+    def test_client_sees_no_internal_notes_or_agent_comments(self):
+        self.login("ua")
+        r = self.client.get(f"/ticket/{self.ta.pk}/")
+        self.assertContains(r, "A visible reply")
+        self.assertNotContains(r, "A internal note")
+        self.assertNotContains(r, "A agent triage")
+
+    def test_orphan_client_user_sees_nothing(self):
+        self.login("orphan")
+        r = self.client.get("/?status=all")
+        self.assertNotContains(r, "A printer")
+        self.assertNotContains(r, "B secret server")
+        self.assertEqual(self.client.get("/ticket/new/").status_code, 404)
+
+    def test_contractor_sees_only_assigned(self):
+        self.login("con")
+        r = self.client.get("/?status=all")
+        self.assertContains(r, "B secret server")
+        self.assertNotContains(r, "A printer")
+        self.assertEqual(self.client.get(f"/ticket/{self.ta.pk}/").status_code, 404)
+
+    def test_operator_sees_everything(self):
+        self.login("op")
+        r = self.client.get("/?status=all")
+        self.assertContains(r, "A printer")
+        self.assertContains(r, "B secret server")
+
+    # ── writing ──
+    def test_client_cannot_comment_on_other_tenant(self):
+        from .models import Comment
+        self.login("ua")
+        r = self.client.post(f"/ticket/{self.tb.pk}/", {"action": "add_comment", "body": "pwned"})
+        self.assertEqual(r.status_code, 404)
+        self.assertFalse(Comment.objects.filter(body="pwned").exists())
+
+    def test_client_can_comment_but_not_log_time_or_close(self):
+        from .models import Comment, WorkNote
+        self.login("ua")
+        self.client.post(f"/ticket/{self.ta.pk}/", {"action": "add_comment", "body": "thanks"})
+        self.assertTrue(Comment.objects.filter(body="thanks", item=self.ta).exists())
+        r = self.client.post(f"/ticket/{self.ta.pk}/", {"action": "add_note", "body": "x", "hours": "5"})
+        self.assertEqual(r.status_code, 404)
+        self.assertFalse(WorkNote.objects.filter(hours=5).exists())
+        self.assertEqual(self.client.post(f"/ticket/{self.ta.pk}/", {"action": "close"}).status_code, 404)
+        self.ta.refresh_from_db()
+        self.assertEqual(self.ta.status, "open")
+
+    def test_client_cannot_edit_notes_or_others_comments(self):
+        self.login("ua")
+        for url in [f"/worknote/{self.wa.pk}/edit/", f"/worknote/{self.wb.pk}/edit/",
+                    f"/comment/{self.cb.pk}/edit/", f"/comment/{self.human_a.pk}/edit/",
+                    f"/comment/{self.agent_a.pk}/edit/"]:
+            self.assertEqual(self.client.get(url).status_code, 404, url)
+            self.assertEqual(self.client.post(url, {"body": "x", "delete": "1"}).status_code, 404, url)
+        from .models import Comment, WorkNote
+        self.assertTrue(WorkNote.objects.filter(pk=self.wb.pk).exists())
+        self.assertTrue(Comment.objects.filter(pk=self.cb.pk).exists())
+
+    def test_client_can_edit_own_comment(self):
+        from .models import Comment
+        own = Comment.objects.create(item=self.ta, author=self.ua, body="typo")
+        self.login("ua")
+        self.assertEqual(self.client.get(f"/comment/{own.pk}/edit/").status_code, 200)
+
+    def test_client_ticket_is_forced_to_own_client(self):
+        from .models import Item
+        self.login("ua")
+        r = self.client.post("/ticket/new/", {"title": "Forged", "description": "", "priority": "M",
+                                              "client": self.b.pk, "assignee": self.op.pk})
+        self.assertEqual(r.status_code, 302)
+        t = Item.objects.get(title="Forged")
+        self.assertEqual(t.client_id, self.a.pk)
+        self.assertIsNone(t.assignee_id)
+
+    def test_billing_and_previews_are_operator_only(self):
+        for name in ("ua", "con"):
+            self.login(name)
+            for url in ["/billing/", "/preview/portal/", "/preview/approval/"]:
+                self.assertEqual(self.client.get(url).status_code, 404, (name, url))
+            self.assertEqual(self.client.post("/billing/invoice/", {"client": self.a.pk, "year": 2026, "month": 1}).status_code, 404)
+            self.assertEqual(self.client.post("/billing/sync-clients/").status_code, 404)
+
+    def test_client_user_requires_client(self):
+        from django.core.exceptions import ValidationError
+        with self.assertRaises(ValidationError):
+            self.orphan.full_clean()

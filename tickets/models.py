@@ -18,9 +18,29 @@ class User(AbstractUser):
     role = models.CharField(
         max_length=20, choices=Role.choices, default=Role.OPERATOR
     )
+    # The tenant a client user belongs to. Required for role=client, unused otherwise.
+    client = models.ForeignKey(
+        "Client", on_delete=models.PROTECT, null=True, blank=True, related_name="users",
+        help_text="Required for client users: the only customer whose tickets they can see.",
+    )
 
     def __str__(self):
         return self.get_full_name() or self.username
+
+    def clean(self):
+        from django.core.exceptions import ValidationError
+        super().clean()
+        if self.role == self.Role.CLIENT and not self.client_id:
+            raise ValidationError({"client": "Client users must belong to a client."})
+
+    @property
+    def is_operator(self) -> bool:
+        """Sees and manages everything (staff and superusers count as operators)."""
+        return bool(self.is_superuser or self.is_staff or self.role == self.Role.OPERATOR)
+
+    @property
+    def is_client_user(self) -> bool:
+        return self.role == self.Role.CLIENT and not (self.is_superuser or self.is_staff)
 
 
 class Client(models.Model):
@@ -72,8 +92,29 @@ class Client(models.Model):
         return f"{settings.STRIPE_DASHBOARD_BASE}/subscriptions/{self.stripe_subscription_id}"
 
 
+class ItemQuerySet(models.QuerySet):
+    def for_user(self, user):
+        """The tenant boundary. Every UI query for tickets goes through here.
+
+        Operators see everything; contractors see tickets assigned to them; client users
+        see only their own client's tickets. Anyone else (or a client user with no client)
+        sees nothing.
+        """
+        if not getattr(user, "is_authenticated", False):
+            return self.none()
+        if user.is_operator:
+            return self
+        if user.role == User.Role.CONTRACTOR:
+            return self.filter(assignee=user)
+        if user.role == User.Role.CLIENT and user.client_id:
+            return self.filter(client_id=user.client_id)
+        return self.none()
+
+
 class Item(models.Model):
     """Unified ticket = task. Stays open/closed only; can live a long time."""
+
+    objects = ItemQuerySet.as_manager()
 
     class Status(models.TextChoices):
         OPEN = "open", "Open"

@@ -12,7 +12,32 @@ from django.utils import timezone
 
 from . import billing
 from .forms import CommentForm, TicketForm, WorkNoteForm
-from .models import Client, Comment, Invoice, Item, WorkNote
+from .models import Client, Comment, Invoice, Item, User, WorkNote
+
+
+# ── Tenant boundary helpers ──────────────────────────────────────────────────
+# Rule: anything a user may not see returns 404, never 403, so object ids from
+# other clients can't be confirmed to exist.
+
+def _operator_only(user):
+    if not user.is_operator:
+        raise Http404
+
+
+def _can_log_work(user) -> bool:
+    return user.is_operator or user.role == User.Role.CONTRACTOR
+
+
+def _scoped_item(user, pk):
+    return get_object_or_404(Item.objects.for_user(user).select_related("client", "assignee"), pk=pk)
+
+
+def _visible_comments(user, item):
+    comments = item.comments.select_related("author")
+    if user.is_client_user:
+        # Clients see the human conversation, not agent triage or system events.
+        comments = comments.filter(source=Comment.Source.HUMAN)
+    return comments
 
 
 @login_required
@@ -20,7 +45,8 @@ def ticket_list(request):
     status = request.GET.get("status", "open")   # open | closed | all
     client_id = request.GET.get("client", "")
 
-    tickets = Item.objects.select_related("client", "assignee")
+    visible = Item.objects.for_user(request.user)
+    tickets = visible.select_related("client", "assignee")
     if status == "open":
         tickets = tickets.filter(status=Item.Status.OPEN)
     elif status == "closed":
@@ -28,35 +54,44 @@ def ticket_list(request):
     if client_id:
         tickets = tickets.filter(client_id=client_id)
 
+    if request.user.is_operator:
+        clients = Client.objects.all()
+    else:
+        clients = Client.objects.filter(pk__in=visible.values("client_id"))
+
     return render(request, "tickets/ticket_list.html", {
         "tickets": tickets,
-        "clients": Client.objects.all(),
+        "clients": clients,
         "status": status,
         "client_id": client_id,
-        "open_count": Item.objects.filter(status=Item.Status.OPEN).count(),
-        **_week_summary(),
+        "open_count": visible.filter(status=Item.Status.OPEN).count(),
+        **_week_summary(visible),
     })
 
 
-def _week_summary():
+def _week_summary(visible):
     """Numbers for the summary strip on the ticket list (week starts Monday, local time)."""
     today = timezone.localdate()
     week_start = timezone.make_aware(
         datetime.combine(today - timedelta(days=today.weekday()), datetime.min.time())
     )
     return {
-        "high_open": Item.objects.filter(status=Item.Status.OPEN, priority=Item.Priority.HIGH).count(),
-        "hours_week": WorkNote.objects.filter(created_at__gte=week_start).aggregate(h=Sum("hours"))["h"] or 0,
-        "closed_week": Item.objects.filter(status=Item.Status.CLOSED, closed_at__gte=week_start).count(),
+        "high_open": visible.filter(status=Item.Status.OPEN, priority=Item.Priority.HIGH).count(),
+        "hours_week": WorkNote.objects.filter(item__in=visible, created_at__gte=week_start)
+                                      .aggregate(h=Sum("hours"))["h"] or 0,
+        "closed_week": visible.filter(status=Item.Status.CLOSED, closed_at__gte=week_start).count(),
     }
 
 
 @login_required
 def ticket_detail(request, pk):
-    item = get_object_or_404(Item.objects.select_related("client", "assignee"), pk=pk)
+    item = _scoped_item(request.user, pk)
+    user = request.user
 
     if request.method == "POST":
         action = request.POST.get("action")
+        if action in ("add_note", "close", "reopen") and not _can_log_work(user):
+            raise Http404  # clients can comment, not log time or change status
         if action == "add_note":
             form = WorkNoteForm(request.POST)
             if form.is_valid():
@@ -81,8 +116,10 @@ def ticket_detail(request, pk):
         return redirect("tickets:detail", pk=item.pk)
 
     # Merge work notes + comments into one chronological history.
-    history = [{"kind": "work", "obj": w, "when": w.created_at} for w in item.work_notes.all()]
-    history += [{"kind": "comment", "obj": c, "when": c.created_at} for c in item.comments.all()]
+    history = []
+    if not user.is_client_user:  # work notes are internal
+        history += [{"kind": "work", "obj": w, "when": w.created_at} for w in item.work_notes.select_related("author")]
+    history += [{"kind": "comment", "obj": c, "when": c.created_at} for c in _visible_comments(user, item)]
     history.sort(key=lambda e: e["when"])
 
     return render(request, "tickets/ticket_detail.html", {
@@ -90,26 +127,35 @@ def ticket_detail(request, pk):
         "history": history,
         "work_form": WorkNoteForm(),
         "comment_form": CommentForm(),
+        "can_log_work": _can_log_work(user),
     })
 
 
 @login_required
 def ticket_create(request):
+    user = request.user
+    if not user.is_operator and not (user.is_client_user and user.client_id):
+        raise Http404  # contractors work assigned tickets; clients need a client
     if request.method == "POST":
-        form = TicketForm(request.POST)
+        form = TicketForm(request.POST, user=user)
         if form.is_valid():
             item = form.save(commit=False)
-            item.created_by = request.user
+            item.created_by = user
+            if not user.is_operator:
+                item.client_id = user.client_id
+                item.assignee = None
             item.save()
             return redirect("tickets:detail", pk=item.pk)
     else:
-        form = TicketForm()
+        form = TicketForm(user=user)
     return render(request, "tickets/ticket_form.html", {"form": form})
 
 
 @login_required
 def worknote_edit(request, pk):
-    note = get_object_or_404(WorkNote, pk=pk)
+    if not _can_log_work(request.user):
+        raise Http404
+    note = get_object_or_404(WorkNote, pk=pk, item__in=Item.objects.for_user(request.user))
     if request.method == "POST":
         if "delete" in request.POST:
             item_pk = note.item.pk
@@ -138,6 +184,7 @@ def billing_dashboard(request):
     """Monthly billing run: pick a month, see each hourly client's unbilled hours,
     create a draft Stripe invoice per client. Retainer clients aren't listed —
     they're billed as a fixed recurring charge, not per-hour."""
+    _operator_only(request.user)
     today = timezone.localdate()
     year = int(request.GET.get("year", today.year))
     month = int(request.GET.get("month", today.month))
@@ -173,6 +220,7 @@ def billing_dashboard(request):
 @login_required
 def sync_clients(request):
     """Manual re-sync: reconcile all TimeTrax clients with Stripe (POST)."""
+    _operator_only(request.user)
     if request.method != "POST":
         return redirect("tickets:billing")
     try:
@@ -194,6 +242,7 @@ def sync_clients(request):
 @login_required
 def create_invoice(request):
     """Create one draft invoice for a client + period (POST from the billing page)."""
+    _operator_only(request.user)
     if request.method != "POST":
         return redirect("tickets:billing")
 
@@ -219,7 +268,11 @@ def create_invoice(request):
 
 @login_required
 def comment_edit(request, pk):
-    comment = get_object_or_404(Comment, pk=pk)
+    # Operators edit any comment; others only their own, on tickets they can see.
+    comments = Comment.objects.filter(item__in=Item.objects.for_user(request.user))
+    if not request.user.is_operator:
+        comments = comments.filter(author=request.user, source=Comment.Source.HUMAN)
+    comment = get_object_or_404(comments, pk=pk)
     if request.method == "POST":
         if "delete" in request.POST:
             item_pk = comment.item.pk
@@ -240,8 +293,7 @@ def comment_edit(request, pk):
 
 def _require_operator(user):
     """Previews are for staff. Anyone else gets a 404 so the pages aren't advertised."""
-    if not (user.is_staff or getattr(user, "role", "") == "operator"):
-        raise Http404
+    _operator_only(user)
 
 
 _SAMPLE = {

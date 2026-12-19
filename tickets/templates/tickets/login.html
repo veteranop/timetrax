@@ -1,11 +1,11 @@
-{% extends "tickets/base.html" %}
+{% extends "tickets/base.html" %}{% load static %}
 {% block title %}Sign in – TimeTrax{% endblock %}
 {% block body %}
 <div class="login">
   <section class="login-side">
     <a class="wordmark" href="#main">
-      <svg class="wordmark-mark" viewBox="0 0 28 28" aria-hidden="true"><rect width="28" height="28" rx="5" fill="#222e3c"/><rect x="5" y="6" width="4" height="16" rx="1" fill="#f2b705"/><rect x="12" y="6" width="11" height="3.5" rx="1" fill="#fff"/><rect x="15.75" y="6" width="3.5" height="16" rx="1" fill="#fff"/></svg>
-      <span class="wordmark-text">TimeTrax</span>
+      <span class="wordmark-tile"><img src="{% static 'tickets/brand/vop-mark-64.png' %}" srcset="{% static 'tickets/brand/vop-mark-128.png' %} 2x" alt="" width="26" height="26"></span>
+      <span class="wordmark-text">TimeTrax<small>by VeteranOp</small></span>
     </a>
     <div class="centerline" aria-hidden="true"></div>
     <div>

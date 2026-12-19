@@ -3,13 +3,13 @@
 {% block heading %}{{ item.client.name }}{% endblock %}
 {% block subheading %}<p class="sub">Opened {{ item.created_at|date:"M j, Y" }}{% if item.created_by %} by {{ item.created_by }}{% endif %}</p>{% endblock %}
 {% block actions %}
-<form method="post">{% csrf_token %}
+{% if can_log_work %}<form method="post">{% csrf_token %}
   {% if item.status == 'open' %}
     <button class="btn btn-danger" name="action" value="close"><svg><use href="#i-check"/></svg>Close ticket</button>
   {% else %}
     <button class="btn btn-quiet" name="action" value="reopen">Reopen ticket</button>
   {% endif %}
-</form>
+</form>{% endif %}
 {% endblock %}
 {% block content %}
 <a class="crumb" href="{% url 'tickets:list' %}"><svg><use href="#i-back"/></svg>All tickets</a>
@@ -25,13 +25,13 @@
 <div class="detail">
   <div>
     <section class="panel composer" aria-label="Add to this ticket">
-      <input type="radio" name="composer-mode" id="mode-work" checked>
-      <input type="radio" name="composer-mode" id="mode-comment">
+      {% if can_log_work %}<input type="radio" name="composer-mode" id="mode-work" checked>{% endif %}
+      <input type="radio" name="composer-mode" id="mode-comment" {% if not can_log_work %}checked{% endif %}>
       <div class="composer-tabs">
-        <label for="mode-work">Log work</label>
-        <label for="mode-comment">Comment</label>
+        {% if can_log_work %}<label for="mode-work">Log work</label>{% endif %}
+        <label for="mode-comment">{% if can_log_work %}Comment{% else %}Reply{% endif %}</label>
       </div>
-      <div class="composer-pane pane-work">
+      {% if can_log_work %}<div class="composer-pane pane-work">
         <form method="post">{% csrf_token %}
           <div class="field"><label for="{{ work_form.body.id_for_label }}">What did you do?</label>{{ work_form.body }}</div>
           <div class="work-row">
@@ -40,11 +40,11 @@
             <button class="btn" name="action" value="add_note">Log work</button>
           </div>
         </form>
-      </div>
+      </div>{% endif %}
       <div class="composer-pane pane-comment">
         <form method="post">{% csrf_token %}
-          <div class="field"><label for="{{ comment_form.body.id_for_label }}">Comment</label>{{ comment_form.body }}</div>
-          <div class="form-actions" style="margin-top:12px"><button class="btn" name="action" value="add_comment">Post comment</button></div>
+          <div class="field"><label for="{{ comment_form.body.id_for_label }}">{% if can_log_work %}Comment{% else %}Your reply{% endif %}</label>{{ comment_form.body }}</div>
+          <div class="form-actions" style="margin-top:12px"><button class="btn" name="action" value="add_comment">{% if can_log_work %}Post comment{% else %}Send reply{% endif %}</button></div>
         </form>
       </div>
     </section>
@@ -64,7 +64,7 @@
               <span class="event-hours">{{ e.obj.hours|floatformat:"-2" }} h</span>
             </div>
             {% if e.obj.body %}<p class="event-body">{{ e.obj.body|linebreaksbr }}</p>{% endif %}
-            <a class="event-edit" href="{% url 'tickets:worknote_edit' e.obj.pk %}">Edit</a>
+            {% if can_log_work %}<a class="event-edit" href="{% url 'tickets:worknote_edit' e.obj.pk %}">Edit</a>{% endif %}
           </div>
         </li>
         {% else %}
@@ -76,14 +76,14 @@
               <span class="event-kind">{% if e.obj.source == 'hermes' %}agent comment{% elif e.obj.source == 'system' %}system event{% else %}commented{% endif %}, {{ e.when|date:"M j, g:i a" }}</span>
             </div>
             <p class="event-body">{{ e.obj.body|linebreaksbr }}</p>
-            <a class="event-edit" href="{% url 'tickets:comment_edit' e.obj.pk %}">Edit</a>
+            {% if user.is_operator or e.obj.author_id == user.id and e.obj.source == 'human' %}<a class="event-edit" href="{% url 'tickets:comment_edit' e.obj.pk %}">Edit</a>{% endif %}
           </div>
         </li>
         {% endif %}
         {% endfor %}
       </ol>
       {% else %}
-      <div class="empty"><p>Nothing logged yet. Log your first work note above.</p></div>
+      <div class="empty"><p>{% if can_log_work %}Nothing logged yet. Log your first work note above.{% else %}No replies yet. Add details above and VeteranOp will respond here.{% endif %}</p></div>
       {% endif %}
     </section>
   </div>
@@ -93,12 +93,12 @@
       <div class="fact"><dt>Status</dt><dd><span class="status {{ item.status }}">{{ item.get_status_display }}</span></dd></div>
       <div class="fact"><dt>Priority</dt><dd><span class="pri {{ item.priority }}">{{ item.get_priority_display }}</span></dd></div>
       <div class="fact"><dt>Customer</dt><dd>{{ item.client.name }}</dd></div>
-      <div class="fact"><dt>Billing</dt><dd>{{ item.client.get_billing_mode_display }}</dd></div>
+      {% if not user.is_client_user %}<div class="fact"><dt>Billing</dt><dd>{{ item.client.get_billing_mode_display }}</dd></div>{% endif %}
       <div class="fact"><dt>Assignee</dt><dd>{{ item.assignee|default:"Unassigned" }}</dd></div>
       <div class="fact"><dt>Last update</dt><dd>{{ item.updated_at|date:"M j, g:i a" }}</dd></div>
       {% if item.closed_at %}<div class="fact"><dt>Closed</dt><dd>{{ item.closed_at|date:"M j, g:i a" }}</dd></div>{% endif %}
     </dl>
-    <div class="hours-total"><span class="meta">{% if item.is_billable %}Billable time{% else %}Time logged{% endif %}</span><span class="num">{{ item.total_hours|floatformat:"-2" }} h</span></div>
+    {% if not user.is_client_user %}<div class="hours-total"><span class="meta">{% if item.is_billable %}Billable time{% else %}Time logged{% endif %}</span><span class="num">{{ item.total_hours|floatformat:"-2" }} h</span></div>{% endif %}
   </aside>
 </div>
 {% endblock %}

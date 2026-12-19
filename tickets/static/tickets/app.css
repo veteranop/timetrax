@@ -5,8 +5,8 @@
 
 :root {
   /* palette */
-  --ramp: #17202b;        /* nav rail, primary ink on dark */
-  --ramp-2: #222e3c;      /* rail hover / raised */
+  --ramp: #12243c;        /* VeteranOp navy: nav rail */
+  --ramp-2: #1c3352;      /* rail hover / raised */
   --ink: #1d2733;         /* body text */
   --ink-2: #4a5765;       /* secondary text */
   --ink-3: #6f7c89;       /* tertiary / meta */
@@ -59,7 +59,10 @@ p { margin: 0; }
   height: 100vh; display: flex; flex-direction: column; gap: 22px;
 }
 .wordmark { display: flex; align-items: center; gap: 10px; padding: 0 8px; text-decoration: none; color: #fff; }
-.wordmark-mark { width: 28px; height: 28px; }
+.wordmark-mark { width: 32px; height: 32px; }
+.wordmark-tile { width: 34px; height: 34px; border-radius: 7px; background: #fff; display: grid; place-items: center; flex: none; }
+.wordmark-text small { display: block; font: 400 11.5px/1.2 var(--text); color: #8ea0b3; letter-spacing: 0; margin-top: 3px; }
+.portal-top .wordmark-text small, .login-card .wordmark-text small { color: var(--ink-3); }
 .wordmark-text { font: 600 21px/1 var(--sign); letter-spacing: .2px; }
 .rail nav { display: flex; flex-direction: column; gap: 2px; }
 .rail-group { font-size: var(--fs-xs); color: #8796a5; padding: 14px 10px 6px; }
@@ -71,8 +74,9 @@ p { margin: 0; }
 .rail a.nav-link:hover { background: var(--ramp-2); color: #fff; }
 .rail a.nav-link[aria-current="page"] { background: var(--ramp-2); color: #fff; border-left-color: var(--signal); }
 .rail a.nav-link svg { width: 18px; height: 18px; flex: none; opacity: .85; }
-.rail-foot { margin-top: auto; border-top: 1px solid #2c3a4a; padding: 14px 10px 0; font-size: var(--fs-sm); color: #a9b6c3; }
+.rail-foot { margin-top: auto; border-top: 1px solid #2a4060; padding: 14px 10px 0; font-size: var(--fs-sm); color: #a9b6c3; }
 .rail-foot b { color: #fff; font-weight: 600; display: block; }
+.rail-foot > span { display: block; color: #a9b6c3; }
 .rail-foot form { margin-top: 10px; }
 .rail-foot button { background: none; border: 0; color: #a9b6c3; padding: 0; font: inherit; cursor: pointer; text-decoration: underline; text-underline-offset: 3px; }
 .rail-foot button:hover { color: #fff; }

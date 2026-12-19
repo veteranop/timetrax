@@ -11,6 +11,15 @@ class TicketForm(forms.ModelForm):
             "description": forms.Textarea(attrs={"rows": 4}),
         }
 
+    def __init__(self, *args, user=None, **kwargs):
+        super().__init__(*args, **kwargs)
+        self.user = user
+        if user is not None and not user.is_operator:
+            # Client users file tickets for their own client only and can't assign;
+            # the view sets client/assignee itself, so a forged POST changes nothing.
+            del self.fields["client"]
+            del self.fields["assignee"]
+
 
 class WorkNoteForm(forms.ModelForm):
     # Body optional so you can log time-only; hours accepts any decimal.

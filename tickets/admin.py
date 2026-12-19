@@ -19,9 +19,11 @@ def _status_badge(status, label):
 
 @admin.register(User)
 class UserAdmin(BaseUserAdmin):
-    list_display = ("username", "email", "role", "is_staff")
+    list_display = ("username", "email", "role", "client", "is_staff")
+    list_filter = BaseUserAdmin.list_filter + ("role", "client")
     fieldsets = BaseUserAdmin.fieldsets + (
-        ("VeteranOp", {"fields": ("role",)}),
+        ("VeteranOp", {"fields": ("role", "client"),
+                       "description": "Client users see only their client's tickets."}),
     )
 
 

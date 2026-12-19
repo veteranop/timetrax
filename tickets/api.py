@@ -4,6 +4,7 @@ No DRF dependency. Auth via shared API key in Authorization header.
 Supports everything n8n needs to auto-create/close/comment on tickets.
 """
 
+import hmac
 import json
 import os
 
@@ -25,7 +26,8 @@ def _auth_ok(request) -> bool:
     if not _API_KEY:
         return False
     auth = request.headers.get("Authorization", "")
-    return auth == f"Bearer {_API_KEY}"
+    # Constant-time compare so the key can't be recovered by timing responses.
+    return hmac.compare_digest(auth.encode(), f"Bearer {_API_KEY}".encode())
 
 
 def _unauthorized():
