@@ -818,3 +818,40 @@ class BackupTests(TestCase):
         self.enable()
         BackupLocation.objects.create(label="Nightly", path="nightly")
         call_command("backup_db")
+
+
+class DataMigrationTests(TestCase):
+    """Moving data between databases with dumpdata/loaddata must not fire side effects."""
+
+    def test_loaddata_fires_no_webhooks_or_stripe_calls(self):
+        import json, os, tempfile
+        from django.core.management import call_command
+        from .models import Client, Item
+        c = Client.objects.create(name="Clinic A")
+        Item.objects.create(title="Old ticket", client=c)
+        fd, path = tempfile.mkstemp(suffix=".json"); os.close(fd)
+        call_command("dumpdata", "tickets.client", "tickets.item", output=path, verbosity=0)
+        Item.objects.all().delete(); Client.objects.all().delete()
+        with _mock.patch("tickets.signals.urllib.request.urlopen") as hook, \
+             _mock.patch("tickets.signals.billing.sync_client_to_stripe") as stripe, \
+             override_settings(STRIPE_SECRET_KEY="sk_test_x"):
+            with self.captureOnCommitCallbacks(execute=True):
+                call_command("loaddata", path, verbosity=0)
+        os.unlink(path)
+        self.assertEqual(Item.objects.count(), 1)
+        hook.assert_not_called()
+        stripe.assert_not_called()
+
+    def test_new_ticket_still_triggers_webhook(self):
+        from .models import Client, Item
+        c = Client.objects.create(name="Clinic B")
+        with _mock.patch("tickets.signals.urllib.request.urlopen") as hook:
+            with self.captureOnCommitCallbacks(execute=True):
+                Item.objects.create(title="New", client=c)
+        hook.assert_called_once()
+
+    def test_db_counts_command(self):
+        from io import StringIO
+        from django.core.management import call_command
+        buf = StringIO(); call_command("db_counts", stdout=buf)
+        self.assertIn("tickets.Item", buf.getvalue())

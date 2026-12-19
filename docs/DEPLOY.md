@@ -68,8 +68,60 @@ Caddy's root certificate is at
 add it to the trusted roots (Windows: `certmgr.msc` → Trusted Root Certification Authorities).
 Point the MCP server at the same file with `TIMETRAX_CA_BUNDLE`.
 
-Then create your account (the command is printed at the end of the script) and sign in at
-`https://<WG_ADDRESS>/`.
+Then sign in at `https://<WG_ADDRESS>/`. **If you're moving existing data (next section),
+don't create an account yet**: your existing account comes across with the data. For a
+fresh install, create one with the command printed at the end of the script.
+
+## 3b. Move existing data from the old install (SQLite → Postgres)
+
+Django stays the same; only the database underneath changes. The data moves with Django's
+own export/import, which works across database types. TimeTrax stores no uploaded files,
+so the database is everything.
+
+**On the old machine (the current TimeTrax):**
+
+1. Stop changes: stop the web server and pause anything that writes through the API
+   (Hermes, n8n, scripts).
+2. Bring it to the same code version as the server, so both have the same tables:
+   `git pull` (same branch), `pip install -r requirements.txt`, `python manage.py migrate`.
+3. Record what you have: `python manage.py db_counts > counts-before.txt`
+4. Export:
+
+   ```bash
+   python manage.py dumpdata --natural-foreign --natural-primary \
+     -e contenttypes -e auth.permission -e sessions -e admin.logentry \
+     --indent 1 -o timetrax-export.json
+   ```
+
+   Use `-o`, not `>`: on Windows, PowerShell's `>` writes UTF-16 and the import will fail.
+5. The file contains client data and password hashes. Copy it to the server over the VPN
+   only (`scp timetrax-export.json <user>@<WG_ADDRESS>:/tmp/`).
+
+**On the server:**
+
+6. Import into the empty Postgres database the deploy script created:
+
+   ```bash
+   cd /opt/timetrax
+   sudo -u timetrax bash -c 'set -a; . .env; set +a; export DJANGO_SETTINGS_MODULE=config.settings_prod
+     .venv/bin/python manage.py loaddata /tmp/timetrax-export.json
+     .venv/bin/python manage.py db_counts' > /tmp/counts-after.txt
+   ```
+
+   Importing doesn't trigger the new-ticket webhook or create Stripe customers; those only
+   fire for genuinely new records. Postgres id sequences are reset by the import, so new
+   tickets continue numbering after the imported ones.
+7. Compare `counts-before.txt` with `counts-after.txt`: every line (row count and id
+   checksum) should match.
+8. Sign in with your existing account and spot-check a few tickets, a client, and the
+   billing page (Stripe customer and invoice ids come across unchanged).
+9. Delete the export everywhere: `shred -u /tmp/timetrax-export.json` on the server, and
+   delete it on the old machine.
+10. Point Hermes, n8n and the MCP server at `https://<WG_ADDRESS>` (same API key if you
+    copied it into the new `.env`, otherwise the new one).
+
+**Rollback:** nothing on the old machine changed. Point the integrations back at it and
+start its web server again. Keep it around (stopped) for a couple of weeks before deleting.
 
 ## 4. Backups
 

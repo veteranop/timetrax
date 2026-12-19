@@ -36,8 +36,8 @@ N8N_WEBHOOK_URL = os.environ.get(
 @receiver(post_save, sender=Item)
 def notify_n8n_triage(sender, instance, created, **kwargs):
     """Fire a webhook to n8n when a new ticket is created, for AI triage."""
-    if not created:
-        return
+    if not created or kwargs.get("raw"):
+        return  # raw = loaddata/restore: old tickets, not new ones
 
     payload = {
         "ticket_id": instance.id,
@@ -77,6 +77,8 @@ def notify_n8n_triage(sender, instance, created, **kwargs):
 
 @receiver(post_save, sender=Client)
 def bond_client_to_stripe(sender, instance, created, **kwargs):
+    if kwargs.get("raw"):
+        return  # loaddata/restore: don't create Stripe customers for imported rows
     if not created or not settings.STRIPE_SECRET_KEY:
         return
 
