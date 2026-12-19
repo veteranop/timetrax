@@ -255,10 +255,22 @@ def cancel(batch: PatchBatch, by_user, request=None):
     _note(batch, f"{batch.reference} cancelled by {by_user}. Any approval links stopped working.")
 
 
+def locked_batch_queryset(pk):
+    """The batch row, locked for the decision.
+
+    Do NOT select_related the nullable ``item`` here: PostgreSQL refuses
+    ``FOR UPDATE`` on the nullable side of an outer join ("FOR UPDATE cannot be
+    applied to the nullable side of an outer join"), which made every approve /
+    decline fail on the real database while SQLite tests stayed green. ``client``
+    is a required FK (inner join), so it is safe to join.
+    """
+    return PatchBatch.objects.select_for_update().select_related("client").filter(pk=pk)
+
+
 def decide(batch: PatchBatch, user, approve: bool, typed_name="", note="", via="portal", request=None):
     """Record a client approver's decision. Raises ApprovalError with a reason to show."""
     with transaction.atomic():
-        batch = PatchBatch.objects.select_for_update().select_related("client", "item").get(pk=batch.pk)
+        batch = locked_batch_queryset(batch.pk).get()
         batch.refresh_expiry()
         if not can_decide(user, batch):
             raise ApprovalError("You can't approve updates for this organization.")
