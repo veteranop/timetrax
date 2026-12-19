@@ -1,9 +1,11 @@
 import calendar
-from datetime import date
+from datetime import date, datetime, timedelta
 
 from django.conf import settings
 from django.contrib import messages
 from django.contrib.auth.decorators import login_required
+from django.db.models import Sum
+from django.http import Http404
 from django.shortcuts import get_object_or_404, redirect, render
 from django.urls import reverse
 from django.utils import timezone
@@ -32,7 +34,21 @@ def ticket_list(request):
         "status": status,
         "client_id": client_id,
         "open_count": Item.objects.filter(status=Item.Status.OPEN).count(),
+        **_week_summary(),
     })
+
+
+def _week_summary():
+    """Numbers for the summary strip on the ticket list (week starts Monday, local time)."""
+    today = timezone.localdate()
+    week_start = timezone.make_aware(
+        datetime.combine(today - timedelta(days=today.weekday()), datetime.min.time())
+    )
+    return {
+        "high_open": Item.objects.filter(status=Item.Status.OPEN, priority=Item.Priority.HIGH).count(),
+        "hours_week": WorkNote.objects.filter(created_at__gte=week_start).aggregate(h=Sum("hours"))["h"] or 0,
+        "closed_week": Item.objects.filter(status=Item.Status.CLOSED, closed_at__gte=week_start).count(),
+    }
 
 
 @login_required
@@ -218,3 +234,56 @@ def comment_edit(request, pk):
     return render(request, "tickets/entry_edit.html", {
         "form": form, "entry": comment, "kind": "Comment",
     })
+
+
+# ── Client portal previews (operator-only, sample data, no writes) ─────────────
+
+def _require_operator(user):
+    """Previews are for staff. Anyone else gets a 404 so the pages aren't advertised."""
+    if not (user.is_staff or getattr(user, "role", "") == "operator"):
+        raise Http404
+
+
+_SAMPLE = {
+    "person": "Dana Whitaker",
+    "first_name": "Dana",
+    "client": "Example Family Clinic",
+    "batch": {
+        "ticket": "H2635301",
+        "requested_by": "VeteranOp",
+        "requested_on": "Dec 19",
+        "host_count": 3,
+        "window": "Tue, Dec 22, 8-11 pm",
+        "window_short": "Tuesday evening, Dec 22",
+        "restarts": "1 of 3 computers",
+        "expires": "Dec 26",
+        "hosts": [
+            {"name": "Front desk PC", "role": "Workstation", "reboot": True,
+             "changes": ["Windows security update (December)", "Microsoft Edge 131 to 132", "Adobe Acrobat Reader security fix"]},
+            {"name": "Exam room 2 PC", "role": "Workstation", "reboot": False,
+             "changes": ["Microsoft Edge 131 to 132", "Google Chrome 131 to 132"]},
+            {"name": "Office manager laptop", "role": "Workstation", "reboot": False,
+             "changes": ["Zoom security fix", "7-Zip 24.08 to 24.09"]},
+        ],
+    },
+    "requests": [
+        {"number": "M2635002", "priority": "M", "title": "Scanner at front desk not saving to shared folder", "update": "We're testing a fix tonight after close."},
+        {"number": "L2634801", "priority": "L", "title": "Set up email on the new tablet", "update": "Waiting on the tablet to arrive."},
+    ],
+    "reports": [
+        {"name": "November security summary", "summary": "14 updates installed, 0 open high-risk issues"},
+        {"name": "October security summary", "summary": "9 updates installed, 1 issue deferred at your request"},
+    ],
+}
+
+
+@login_required
+def preview_portal(request):
+    _require_operator(request.user)
+    return render(request, "tickets/portal/home.html", {"sample": _SAMPLE, "preview": True})
+
+
+@login_required
+def preview_approval(request):
+    _require_operator(request.user)
+    return render(request, "tickets/portal/approval.html", {"sample": _SAMPLE, "preview": True})

@@ -193,3 +193,32 @@ class ClientStripeSyncTests(TestCase):
             counts, errors = billing.sync_all_clients()
         self.assertEqual(errors, [])
         self.assertEqual(counts.get("created"), 2)
+
+
+class UiPagesTests(TestCase):
+    """The redesigned pages render, and the portal previews are operator-only."""
+
+    def setUp(self):
+        from .models import Client, Item, User
+        self.op = User.objects.create_user("op", password="pw", role=User.Role.OPERATOR)
+        self.cli = User.objects.create_user("cli", password="pw", role=User.Role.CLIENT)
+        c = Client.objects.create(name="Test Co")
+        self.item = Item.objects.create(title="Printer offline", client=c, priority=Item.Priority.HIGH)
+
+    def test_operator_pages_render(self):
+        self.client.login(username="op", password="pw")
+        for url in ["/", f"/ticket/{self.item.pk}/", "/ticket/new/", "/billing/",
+                    "/preview/portal/", "/preview/approval/"]:
+            r = self.client.get(url)
+            self.assertEqual(r.status_code, 200, url)
+        r = self.client.get("/")
+        self.assertContains(r, self.item.ticket_number)
+        self.assertEqual(r.context["high_open"], 1)
+
+    def test_previews_hidden_from_clients(self):
+        self.client.login(username="cli", password="pw")
+        for url in ["/preview/portal/", "/preview/approval/"]:
+            self.assertEqual(self.client.get(url).status_code, 404, url)
+
+    def test_login_page_renders(self):
+        self.assertEqual(self.client.get("/login/").status_code, 200)

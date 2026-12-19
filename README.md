@@ -14,6 +14,7 @@ into draft invoices, plus an n8n hook for AI-assisted ticket triage.
 |---|---|
 | ![Ticket list](docs/screenshots/dashboard.png) | ![Ticket detail](docs/screenshots/ticket-detail.png) |
 | ![Login](docs/screenshots/login.png) | ![Billing](docs/screenshots/billing.png) |
+| ![Client portal preview](docs/screenshots/portal-home.png) | ![Patch approval preview (phone)](docs/screenshots/portal-approval.png) |
 
 ## Features
 

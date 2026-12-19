@@ -1,20 +1,20 @@
 {% extends "tickets/base.html" %}
-{% block title %}Edit {{ kind }} · TimeTrax{% endblock %}
+{% block title %}Edit {{ kind|lower }} – TimeTrax{% endblock %}
+{% block heading %}Edit {{ kind|lower }}{% endblock %}
+{% block subheading %}<p class="sub">On {{ entry.item.ticket_number }}, {{ entry.item.title }}</p>{% endblock %}
 {% block content %}
-<div style="margin-bottom:14px"><a href="{% url 'tickets:detail' entry.item.pk %}" class="muted">← Back to {{ entry.item.ticket_number }}</a></div>
-<h1 style="margin-bottom:16px">Edit {{ kind }}</h1>
-<div class="card pad" style="max-width:560px">
-  <form method="post" class="stack">{% csrf_token %}
-    <div class="field"><label>Entry</label>{{ form.body }}{{ form.body.errors }}</div>
+<a class="crumb" href="{% url 'tickets:detail' entry.item.pk %}"><svg><use href="#i-back"/></svg>Back to {{ entry.item.ticket_number }}</a>
+<div class="panel" style="max-width:600px">
+  <form method="post" class="panel-body form-grid">{% csrf_token %}
+    <div class="field"><label for="{{ form.body.id_for_label }}">Entry</label>{{ form.body }}{{ form.body.errors }}</div>
     {% if form.hours %}
-    <div class="field" style="max-width:160px"><label>Hours</label>{{ form.hours }}{{ form.hours.errors }}
-      <div class="help">0.5 = 30 min</div></div>
+    <div class="field" style="max-width:180px"><label for="{{ form.hours.id_for_label }}">Hours</label>{{ form.hours }}<span class="help">0.5 = 30 min</span>{{ form.hours.errors }}</div>
     {% endif %}
-    <div style="display:flex;justify-content:space-between;align-items:center">
-      <div><button class="btn" type="submit">Save</button>
-        <a href="{% url 'tickets:detail' entry.item.pk %}" class="btn subtle">Cancel</a></div>
-      <button class="btn danger" type="submit" name="delete" value="1"
-        onclick="return confirm('Delete this {{ kind|lower }}?')">Delete</button>
+    <div class="form-actions">
+      <button class="btn" type="submit">Save changes</button>
+      <a class="btn btn-quiet" href="{% url 'tickets:detail' entry.item.pk %}">Cancel</a>
+      <span class="spacer"></span>
+      <button class="btn btn-danger" type="submit" name="delete" value="1" onclick="return confirm('Delete this {{ kind|lower }}? This can\'t be undone.')">Delete {{ kind|lower }}</button>
     </div>
   </form>
 </div>

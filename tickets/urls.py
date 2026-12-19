@@ -13,4 +13,6 @@ urlpatterns = [
     path("billing/", views.billing_dashboard, name="billing"),
     path("billing/invoice/", views.create_invoice, name="create_invoice"),
     path("billing/sync-clients/", views.sync_clients, name="sync_clients"),
+    path("preview/portal/", views.preview_portal, name="preview_portal"),
+    path("preview/approval/", views.preview_approval, name="preview_approval"),
 ]
