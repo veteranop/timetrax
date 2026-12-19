@@ -1,0 +1,16 @@
+{% extends "tickets/portal/_base.html" %}
+{% block ptitle %}{{ rep.title }}{% endblock %}
+{% block portal %}
+<a class="crumb" href="{% url 'portal_reports' %}"><svg><use href="#i-back"/></svg>All reports</a>
+<div class="toolbar"><h1>{{ rep.title }}</h1><a class="btn btn-quiet" href="?{{ request.GET.urlencode }}{% if request.GET %}&{% endif %}format=csv"><svg><use href="#i-download"/></svg>Download CSV</a></div>
+<p class="lede">{{ rep.description }}</p>
+<div class="panel table-wrap" style="margin-top:16px">
+  <table class="grid">
+    <thead><tr>{% for c in result.columns %}<th scope="col">{{ c }}</th>{% endfor %}</tr></thead>
+    <tbody>
+      {% for row in result.rows %}<tr>{% for v in row %}<td>{{ v }}</td>{% endfor %}</tr>
+      {% empty %}<tr><td colspan="{{ result.columns|length }}" class="empty"><p>Nothing to show. That's good news.</p></td></tr>{% endfor %}
+    </tbody>
+  </table>
+</div>
+{% endblock %}

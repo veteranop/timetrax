@@ -25,6 +25,7 @@ PAGING = [
     {"name": "limit", "in": "query", "schema": {"type": "integer", "minimum": 1, "maximum": 200, "default": 50}},
     {"name": "offset", "in": "query", "schema": {"type": "integer", "minimum": 0, "default": 0}},
 ]
+STATUSES = ["draft", "pending", "approved", "declined", "expired", "cancelled", "applied", "verified", "failed"]
 TICKET_ID = {"name": "id", "in": "path", "required": True, "schema": {"type": "integer"}}
 
 
@@ -35,7 +36,7 @@ def spec():
             "title": "TimeTrax API",
             "version": API_VERSION,
             "description": (
-                "Tickets, comments, work logs, clients and canned reports. Authenticate with "
+                "Tickets, comments, work logs, clients, patch batches and canned reports. Authenticate with "
                 "`Authorization: Bearer <TIMETRAX_API_KEY>`. The key acts with operator access. "
                 "The API is meant to be reachable only from the admin VPN; see docs/API.md."
             ),
@@ -96,6 +97,28 @@ def spec():
             "/clients/{id}/": {"parameters": [TICKET_ID],
                                "get": {"operationId": "getClient", "summary": "Get one client",
                                        "responses": {"200": _json(_one("#/components/schemas/Client")), "401": _ERR, "404": _ERR}}},
+            "/patch-batches/": {
+                "get": {"operationId": "listPatchBatches", "summary": "List patch batches, most recently updated first",
+                        "parameters": [
+                            {"name": "status", "in": "query", "schema": {"enum": STATUSES}},
+                            {"name": "client_id", "in": "query", "schema": {"type": "integer"}},
+                            {"name": "external_ref", "in": "query", "schema": {"type": "string"}},
+                            {"name": "updated_since", "in": "query", "schema": {"type": "string", "format": "date-time"}},
+                            *PAGING],
+                        "responses": {"200": _json(_list_of("#/components/schemas/PatchBatch")), "400": _ERR, "401": _ERR}},
+                "post": {"operationId": "createPatchBatch",
+                         "summary": "Create a draft batch. A person reviews and sends it for approval in the web app; the API can't send or approve.",
+                         "requestBody": {"required": True, **_json({"$ref": "#/components/schemas/PatchBatchCreate"})},
+                         "responses": {"201": _json(_one("#/components/schemas/PatchBatch")), "400": _ERR, "401": _ERR}},
+            },
+            "/patch-batches/{id}/": {"parameters": [TICKET_ID],
+                                     "get": {"operationId": "getPatchBatch", "summary": "Get one batch, including its approval state and hashes",
+                                             "responses": {"200": _json(_one("#/components/schemas/PatchBatch")), "401": _ERR, "404": _ERR}}},
+            "/patch-batches/{id}/result/": {"parameters": [TICKET_ID],
+                "post": {"operationId": "reportPatchResult",
+                         "summary": "Report the install result. Only for approved batches, and content_hash must equal approved_hash.",
+                         "requestBody": {"required": True, **_json({"$ref": "#/components/schemas/PatchResult"})},
+                         "responses": {"200": _json(_one("#/components/schemas/PatchBatch")), "401": _ERR, "404": _ERR, "409": _ERR}}},
             "/reports/": {"get": {"operationId": "listReports", "summary": "List canned reports and their parameters",
                                   "responses": {"200": _json({"type": "object", "properties": {"data": {"type": "array", "items": {"$ref": "#/components/schemas/ReportInfo"}}}}), "401": _ERR}}},
             "/reports/{slug}/": {
@@ -148,6 +171,41 @@ def spec():
                 "Client": {"type": "object", "properties": {
                     "id": {"type": "integer"}, "name": {"type": "string"}, "billing_mode": {"enum": ["contract", "hourly"]},
                     "contact_name": {"type": "string"}, "contact_email": {"type": "string"}}},
+                "PatchHost": {"type": "object", "required": ["name", "changes"], "properties": {
+                    "name": {"type": "string", "description": "Friendly computer name the client recognizes"},
+                    "role": {"type": "string", "examples": ["Workstation"]},
+                    "reboot": {"type": "boolean", "default": False},
+                    "changes": {"type": "array", "items": {"type": "string"}, "minItems": 1,
+                                "description": "Plain-language changes, shown to the client exactly as written"}}},
+                "PatchBatch": {"type": "object", "properties": {
+                    "id": {"type": "integer"}, "reference": {"type": "string", "examples": ["PB-0007"]},
+                    "status": {"enum": STATUSES},
+                    "client": {"type": "object", "properties": {"id": {"type": "integer"}, "name": {"type": "string"}}},
+                    "ticket_number": {"type": ["string", "null"]}, "title": {"type": "string"}, "summary": {"type": "string"},
+                    "hosts": {"type": "array", "items": {"$ref": "#/components/schemas/PatchHost"}},
+                    "window_start": {"type": ["string", "null"], "format": "date-time"},
+                    "window_end": {"type": ["string", "null"], "format": "date-time"},
+                    "external_ref": {"type": "string"},
+                    "content_hash": {"type": ["string", "null"], "description": "sha256 of the frozen content, set when sent"},
+                    "approved_hash": {"type": ["string", "null"], "description": "The hash the approver saw. Install only if it matches."},
+                    "created_via": {"enum": ["staff", "api"]},
+                    "created_at": {"type": "string", "format": "date-time"}, "updated_at": {"type": "string", "format": "date-time"},
+                    "sent_at": {"type": ["string", "null"], "format": "date-time"},
+                    "expires_at": {"type": ["string", "null"], "format": "date-time"},
+                    "decided_at": {"type": ["string", "null"], "format": "date-time"},
+                    "decided_by": {"type": ["string", "null"]}, "decision_note": {"type": "string"},
+                    "result_at": {"type": ["string", "null"], "format": "date-time"}, "result_note": {"type": "string"},
+                    "url": {"type": "string"}}},
+                "PatchBatchCreate": {"type": "object", "required": ["client_id", "title", "hosts"], "properties": {
+                    "client_id": {"type": "integer"}, "title": {"type": "string"}, "summary": {"type": "string"},
+                    "hosts": {"type": "array", "items": {"$ref": "#/components/schemas/PatchHost"}, "minItems": 1},
+                    "window_start": {"type": "string", "format": "date-time"},
+                    "window_end": {"type": "string", "format": "date-time"},
+                    "ticket_number": {"type": "string"}, "external_ref": {"type": "string"}}},
+                "PatchResult": {"type": "object", "required": ["status", "content_hash"], "properties": {
+                    "status": {"enum": ["applied", "verified", "failed"]},
+                    "content_hash": {"type": "string", "description": "Hash of what was installed; must equal approved_hash"},
+                    "note": {"type": "string"}}},
                 "ReportInfo": {"type": "object", "properties": {
                     "slug": {"type": "string"}, "title": {"type": "string"}, "description": {"type": "string"},
                     "operator_only": {"type": "boolean"}, "params": {"type": "object"}}},

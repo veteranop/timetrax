@@ -1,0 +1,42 @@
+{% extends "tickets/portal/_preview_base.html" %}
+{% block title %}Your IT – VeteranOp{% endblock %}
+{% block portal %}
+<h1>Good morning, {{ sample.first_name }}.</h1>
+<p class="lede">Here's what VeteranOp is working on for {{ sample.client }}, and anything that needs your decision.</p>
+
+<section class="attention" aria-labelledby="att-title">
+  <div>
+    <h2 id="att-title">Updates are ready for your approval</h2>
+    <p>{{ sample.batch.host_count }} computers, scheduled for {{ sample.batch.window_short }}. Nothing changes until you approve.</p>
+  </div>
+  <a class="btn btn-lg" href="{% url 'tickets:preview_approval' %}">Review updates</a>
+</section>
+
+<h2 class="section-title" style="margin-top:32px">Open requests</h2>
+<div class="panel">
+  <ul class="list">
+    {% for r in sample.requests %}
+    <li>
+      <span class="tid"><span class="tid-bar {{ r.priority }}"></span><span class="tid-num">{{ r.number }}</span></span>
+      <div><div class="what">{{ r.title }}</div><div class="when">{{ r.update }}</div></div>
+      <span class="status open">Open</span>
+    </li>
+    {% endfor %}
+  </ul>
+</div>
+<div class="form-actions" style="margin-top:12px"><button class="btn btn-quiet" type="button" disabled>Ask for help</button></div>
+
+<h2 class="section-title">Reports</h2>
+<div class="panel">
+  <ul class="list">
+    {% for rep in sample.reports %}
+    <li>
+      <span class="event-icon" aria-hidden="true"><svg><use href="#i-doc"/></svg></span>
+      <div><div class="what">{{ rep.name }}</div><div class="when">{{ rep.summary }}</div></div>
+      <button class="btn btn-quiet" type="button" disabled>Download</button>
+    </li>
+    {% endfor %}
+  </ul>
+</div>
+<p class="fineprint">Reports are generated when you download them and aren't stored on the portal.</p>
+{% endblock %}

@@ -1,0 +1,9 @@
+{% extends "tickets/portal/_base.html" %}
+{% block ptitle %}{{ start|date:"F Y" }} service report{% endblock %}
+{% block portal %}
+<div class="toolbar no-print">
+  <a class="crumb" style="margin:0" href="{% url 'portal_reports' %}"><svg><use href="#i-back"/></svg>All reports</a>
+  <button class="btn" type="button" onclick="window.print()"><svg><use href="#i-download"/></svg>Save as PDF</button>
+</div>
+{% include "tickets/_service_report_sheet.html" %}
+{% endblock %}

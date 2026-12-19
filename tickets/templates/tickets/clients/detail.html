@@ -1,0 +1,73 @@
+{% extends "tickets/base.html" %}{% load tz %}
+{% block title %}{{ client.name }} – TimeTrax{% endblock %}
+{% block heading %}{{ client.name }}{% endblock %}
+{% block subheading %}<p class="sub"><a class="crumb" href="{% url 'tickets:clients' %}"><svg><use href="#i-back"/></svg>All clients</a> {{ open_tickets }} open ticket{{ open_tickets|pluralize }}</p>{% endblock %}
+{% block actions %}<a class="btn btn-quiet" href="{% url 'tickets:approval_new' %}?client={{ client.pk }}"><svg><use href="#i-shield"/></svg>New approval request</a>{% endblock %}
+{% block content %}
+<div class="settings-grid">
+  <div class="stack-24">
+    <section class="panel" aria-labelledby="people-title">
+      <div class="panel-head"><h2 id="people-title">Portal users</h2></div>
+      {% if not portal_ready %}<div class="panel-body"><p class="flash warning" style="margin:0">The client portal isn't switched on yet, so welcome and approval emails can't be sent. See docs/PORTAL.md.</p></div>{% endif %}
+      <ul class="people">
+        {% for u in users %}
+        <li class="{% if not u.is_active %}off{% endif %}">
+          <div>
+            <div class="p-name">{{ u.get_full_name|default:u.email }}{% if u.can_approve_changes and u.is_active %} <span class="tag live">Approver</span>{% endif %}{% if not u.is_active %} <span class="tag">Off</span>{% endif %}</div>
+            <div class="p-meta">{{ u.email }} &middot; {% if u.last_login %}last signed in {{ u.last_login|localtime|date:"M j, Y" }}{% else %}hasn't signed in yet{% endif %}</div>
+          </div>
+          <form method="post">{% csrf_token %}<input type="hidden" name="user" value="{{ u.pk }}">
+            {% if u.is_active %}
+            <button class="btn btn-quiet btn-sm" name="action" value="toggle_approver">{% if u.can_approve_changes %}Remove approver{% else %}Make approver{% endif %}</button>
+            <button class="btn btn-quiet btn-sm" name="action" value="welcome" {% if not portal_ready %}disabled{% endif %}>Send welcome</button>
+            <button class="btn btn-danger btn-sm" name="action" value="toggle_active" onclick="return confirm('Turn off portal access for {{ u.get_full_name|escapejs }}?')">Turn off</button>
+            {% else %}
+            <button class="btn btn-quiet btn-sm" name="action" value="toggle_active">Turn back on</button>
+            {% endif %}
+          </form>
+        </li>
+        {% empty %}
+        <li class="meta">No one yet. Add the people at {{ client.name }} who should see their requests.</li>
+        {% endfor %}
+      </ul>
+      <form method="post" class="panel-body form-grid" style="border-top:1px solid var(--rule-2)" id="add-user">{% csrf_token %}
+        <input type="hidden" name="action" value="add_user">
+        <h3 style="margin:0">Add a person</h3>
+        <div class="form-2">{% include "tickets/_field.html" with f=user_form.first_name %}{% include "tickets/_field.html" with f=user_form.last_name %}</div>
+        {% include "tickets/_field.html" with f=user_form.email %}
+        {% include "tickets/_switch.html" with f=user_form.can_approve_changes %}
+        {% include "tickets/_switch.html" with f=user_form.send_welcome %}
+        <div class="form-actions"><button class="btn" type="submit"><svg><use href="#i-plus"/></svg>Add person</button></div>
+      </form>
+    </section>
+
+    <section class="panel" aria-labelledby="pb-title">
+      <div class="panel-head"><h2 id="pb-title">Approval requests</h2><a class="btn btn-quiet btn-sm" href="{% url 'tickets:approvals' %}">All</a></div>
+      <ul class="list">
+        {% for b in batches %}
+        <li><span class="tid"><span class="tid-num">{{ b.reference }}</span></span>
+          <div><a class="what" href="{% url 'tickets:approval_detail' b.pk %}">{{ b.title }}</a><div class="when">Created {{ b.created_at|localtime|date:"M j" }}</div></div>
+          {% include "tickets/approvals/_status.html" with batch=b %}</li>
+        {% empty %}
+        <li class="meta">None yet.</li>
+        {% endfor %}
+      </ul>
+    </section>
+  </div>
+
+  <form method="post" class="panel" style="align-self:start">{% csrf_token %}
+    <input type="hidden" name="action" value="save">
+    <div class="panel-head"><h2>Details</h2></div>
+    <div class="panel-body form-grid">
+      {{ form.non_field_errors }}
+      {% include "tickets/_field.html" with f=form.name %}
+      <div class="form-2">{% include "tickets/_field.html" with f=form.billing_mode %}{% include "tickets/_field.html" with f=form.hourly_rate %}</div>
+      {% include "tickets/_field.html" with f=form.contact_name %}
+      <div class="form-2">{% include "tickets/_field.html" with f=form.contact_email %}{% include "tickets/_field.html" with f=form.contact_phone %}</div>
+      {% include "tickets/_field.html" with f=form.stripe_subscription_id %}
+      {% include "tickets/_field.html" with f=form.notes %}
+      <div class="form-actions"><button class="btn" type="submit">Save</button></div>
+    </div>
+  </form>
+</div>
+{% endblock %}

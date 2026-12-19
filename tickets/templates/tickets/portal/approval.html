@@ -1,47 +1,53 @@
-{% extends "tickets/portal/_portal_base.html" %}
-{% block title %}Approve updates – VeteranOp{% endblock %}
+{% extends "tickets/portal/_base.html" %}{% load tz %}
+{% block ptitle %}{% if done %}Thank you{% else %}Approve updates{% endif %}{% endblock %}
 {% block portal %}
-{% with b=sample.batch %}
-<a class="crumb" href="{% url 'tickets:preview_portal' %}"><svg><use href="#i-back"/></svg>Back to your IT</a>
+{% if user.is_authenticated %}<p><a class="crumb" href="{% url 'portal_approvals' %}"><svg><use href="#i-back"/></svg>All approvals</a></p>{% endif %}
+
+{% if done %}
+<section class="done-card" role="status">
+  <span class="done-mark {% if done == 'approve' %}ok{% else %}no{% endif %}" aria-hidden="true"><svg><use href="#i-{% if done == 'approve' %}check{% else %}close{% endif %}"/></svg></span>
+  <h1>{% if done == 'approve' %}Approved. Thank you, {{ approver.first_name|default:approver.get_full_name }}.{% else %}Declined. Nothing will be installed.{% endif %}</h1>
+  <p class="lede">{% if done == 'approve' %}We'll install exactly what's listed below{% if batch.window_start %}, starting {{ batch.window_start|localtime|date:"l, M j \a\t g:i A" }}{% endif %}. If anything differs when we install, we stop and ask again.{% else %}We've noted that these updates were deferred at your request and will be in touch about another time.{% endif %}</p>
+  <p class="meta">A confirmation is on its way to your inbox. Reference {{ batch.reference }}.</p>
+</section>
+{% endif %}
+
 <div class="approve-head">
-  <p class="from">Requested by {{ b.requested_by }} on {{ b.requested_on }}, ticket {{ b.ticket }}</p>
-  <h1>Approve security updates for {{ b.host_count }} computers</h1>
-  <p class="lede">These updates fix known security problems. We tested them first without changing anything, and this is exactly what will be installed.</p>
+  <p class="from">{{ batch.reference }}{% if batch.item %}, ticket {{ batch.item.ticket_number }}{% endif %}{% if batch.sent_at %}, sent {{ batch.sent_at|localtime|date:"M j" }}{% endif %}</p>
+  {% if not done %}<h1>{{ batch.title }}</h1>{% else %}<h2 class="section-title" style="margin-top:0">{{ batch.title }}</h2>{% endif %}
+  {% if batch.summary %}<p class="lede">{{ batch.summary|linebreaksbr }}</p>{% endif %}
+  {% if not done %}<p class="meta-row" style="margin-top:8px">{% include "tickets/approvals/_status.html" %}{% if batch.decided_at %}<span>{% if batch.status == 'declined' %}Declined{% else %}Approved{% endif %} by {{ batch.decided_by.get_full_name|default:batch.decided_by.email }}, {{ batch.decided_at|localtime|date:"M j, g:i A" }}</span>{% endif %}</p>{% endif %}
 </div>
 
-<div class="window-card">
-  <div><div class="k">When</div><div class="v">{{ b.window }}</div></div>
-  <div><div class="k">Restarts</div><div class="v">{{ b.restarts }}</div></div>
-  <div><div class="k">Link expires</div><div class="v">{{ b.expires }}</div></div>
-</div>
+{% include "tickets/approvals/_batch_body.html" %}
 
-<h2 class="section-title">What will change</h2>
-<div class="panel">
-  {% for h in b.hosts %}
-  <div class="host">
-    <div class="host-head">
-      <div><span class="host-name">{{ h.name }}</span> <span class="host-role">{{ h.role }}</span></div>
-      <span class="reboot {% if h.reboot %}yes{% else %}no{% endif %}">{% if h.reboot %}Restart needed{% else %}No restart{% endif %}</span>
-    </div>
-    <ul>{% for c in h.changes %}<li>{{ c }}</li>{% endfor %}</ul>
-  </div>
-  {% endfor %}
-</div>
-
-<section class="decide" aria-labelledby="decide-title">
+{% if can_decide %}
+<section class="decide" aria-labelledby="decide-title" id="decide">
   <h2 id="decide-title">Your decision</h2>
-  <p class="help">If you decline, nothing is installed and we'll note that these updates were deferred at your request. If you don't answer, nothing is installed either.</p>
-  <form>
+  <p class="help">Approve to let us install the changes above. If you decline, or don't answer by {{ batch.expires_at|localtime|date:"M j, g:i A" }}, nothing is installed.</p>
+  {% if error %}<div class="flash error" role="alert">{{ error }}</div>{% endif %}
+  <form method="post" action="{{ action_url }}">{% csrf_token %}
     <div class="field">
-      <label for="approver-name">Type your full name to approve</label>
-      <input type="text" id="approver-name" autocomplete="name" placeholder="{{ sample.person }}" disabled>
+      <label for="typed_name">Type your full name to approve</label>
+      <input type="text" id="typed_name" name="typed_name" autocomplete="name" value="{{ typed_name }}" placeholder="{{ approver.get_full_name }}" maxlength="200">
+    </div>
+    <div class="field">
+      <label for="note">Note for us <span class="opt">(optional)</span></label>
+      <textarea id="note" name="note" rows="2" maxlength="2000" placeholder="For example: please skip the front desk PC until Friday."></textarea>
     </div>
     <div class="decide-actions">
-      <button class="btn btn-lg" type="button" disabled><svg><use href="#i-check"/></svg>Approve updates</button>
-      <button class="btn btn-lg btn-quiet" type="button" disabled>Decline</button>
+      <button class="btn btn-lg" type="submit" name="decision" value="approve"><svg><use href="#i-check"/></svg>Approve updates</button>
+      <button class="btn btn-lg btn-quiet" type="submit" name="decision" value="decline" formnovalidate>Decline</button>
     </div>
   </form>
-  <p class="fineprint">Your approval is recorded with your name, the time and your network address, and applies only to the changes listed above. If anything differs when we install, we stop and ask again.</p>
+  <p class="fineprint">Your decision is recorded with your name, the time and your network address, and covers only the changes listed above.</p>
 </section>
-{% endwith %}
+{% elif not done and batch.status == 'pending' and user.is_authenticated %}
+<p class="flash" style="margin-top:20px">Waiting for someone at {{ batch.client.name }} who can approve updates.</p>
+{% endif %}
+
+{% if batch.decision_note and not can_decide %}
+<h2 class="section-title">Note</h2>
+<div class="panel panel-body"><p>{{ batch.decision_note|linebreaksbr }}</p></div>
+{% endif %}
 {% endblock %}

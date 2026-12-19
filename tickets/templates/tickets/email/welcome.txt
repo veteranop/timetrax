@@ -1,0 +1,9 @@
+Your {{ site.organization_name }} client portal
+
+Hi {{ user.first_name|default:"there" }}, you can now see {{ user.client.name }}'s IT requests online, open new ones and print monthly reports.{% if user.can_approve_changes %} When we need an OK to install updates, you'll get an email with a button to review and approve them.{% endif %}
+
+Open the portal: {{ url }}
+
+There's no password. Enter this email address ({{ user.email }}) and we'll send you a 6-digit code each time you sign in.
+
+We'll never ask for a password by email.{% if site.support_phone %} Questions? Call {{ site.support_phone }}.{% endif %}

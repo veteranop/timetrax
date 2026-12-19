@@ -26,7 +26,7 @@ from django.utils import timezone
 from django.views.decorators.csrf import csrf_exempt
 
 from . import canned
-from .models import Client, Comment, Item, User, WorkNote
+from .models import Client, Comment, Item, PatchBatch, User, WorkNote
 
 API_VERSION = "1.0.0"
 MAX_LIMIT = 200
@@ -177,7 +177,8 @@ def index(request):
         "docs": "/api/v1/openapi.json",
         "endpoints": ["/api/v1/tickets/", "/api/v1/tickets/{id}/", "/api/v1/tickets/{id}/comments/",
                       "/api/v1/tickets/{id}/worklog/", "/api/v1/clients/", "/api/v1/clients/{id}/",
-                      "/api/v1/reports/", "/api/v1/reports/{slug}/"],
+                      "/api/v1/reports/", "/api/v1/reports/{slug}/", "/api/v1/patch-batches/",
+                      "/api/v1/patch-batches/{id}/", "/api/v1/patch-batches/{id}/result/"],
     }})
 
 
@@ -331,3 +332,112 @@ def report_run(request, slug):
         return JsonResponse({"data": canned.execute(rep, request.principal, request.GET)})
     except canned.ReportError as e:
         raise ApiError(400, "invalid_parameter", str(e))
+
+
+
+# ── patch batches ────────────────────────────────────────────────────────────
+# Drafts in, results out. Sending for approval and approving happen only in the web app,
+# by a person; this API can't do either.
+
+def batch_json(b):
+    return {
+        "id": b.id, "reference": b.reference, "status": b.status,
+        "client": {"id": b.client_id, "name": b.client.name},
+        "ticket_number": b.item.ticket_number if b.item else None,
+        "title": b.title, "summary": b.summary, "hosts": b.hosts,
+        "window_start": _iso(b.window_start), "window_end": _iso(b.window_end),
+        "external_ref": b.external_ref,
+        "content_hash": b.content_hash or None, "approved_hash": b.approved_hash or None,
+        "created_via": b.created_via, "created_at": _iso(b.created_at), "updated_at": _iso(b.updated_at),
+        "sent_at": _iso(b.sent_at), "expires_at": _iso(b.expires_at),
+        "decided_at": _iso(b.decided_at),
+        "decided_by": (b.decided_by.get_full_name() or b.decided_by.email) if b.decided_by else None,
+        "decision_note": b.decision_note, "result_at": _iso(b.result_at), "result_note": b.result_note,
+        "url": f"/approvals/{b.id}/",
+    }
+
+
+def _get_batch(pk):
+    b = PatchBatch.objects.select_related("client", "item", "decided_by").filter(pk=pk).first()
+    if not b:
+        raise ApiError(404, "not_found", f"Patch batch {pk} not found.")
+    return b.refresh_expiry()
+
+
+def _when(value, field):
+    if value in (None, ""):
+        return None
+    try:
+        dt = datetime.fromisoformat(str(value).replace("Z", "+00:00"))
+    except ValueError:
+        raise ApiError(400, "validation_error", "Invalid timestamp.", {field: "ISO 8601 with offset."})
+    return timezone.make_aware(dt) if timezone.is_naive(dt) else dt
+
+
+@endpoint("GET", "POST")
+def patch_batches(request):
+    from .approvals import validate_hosts
+    if request.method == "GET":
+        for b in PatchBatch.objects.filter(status=PatchBatch.Status.PENDING):
+            b.refresh_expiry()
+        qs = PatchBatch.objects.select_related("client", "item", "decided_by").order_by("-updated_at")
+        g = request.GET
+        if g.get("status"):
+            if g["status"] not in PatchBatch.Status.values:
+                raise ApiError(400, "invalid_parameter", f"status must be one of: {', '.join(PatchBatch.Status.values)}.")
+            qs = qs.filter(status=g["status"])
+        if g.get("client_id"):
+            qs = qs.filter(client_id=g["client_id"])
+        if g.get("external_ref"):
+            qs = qs.filter(external_ref=g["external_ref"])
+        if g.get("updated_since"):
+            qs = qs.filter(updated_at__gte=_when(g["updated_since"], "updated_since"))
+        return _page(request, qs, batch_json)
+
+    b = request.json
+    errors = {}
+    client = Client.objects.filter(pk=b.get("client_id")).first() if str(b.get("client_id", "")).isdigit() else None
+    if not client:
+        errors["client_id"] = "Required, and must be an existing client id."
+    if not str(b.get("title", "")).strip():
+        errors["title"] = "Required."
+    hosts, herr = validate_hosts(b.get("hosts"))
+    if herr:
+        errors["hosts"] = herr
+    item = None
+    if b.get("ticket_number"):
+        item = Item.objects.filter(ticket_number=str(b["ticket_number"]).upper()).first()
+        if not item or (client and item.client_id != client.pk):
+            errors["ticket_number"] = "No ticket with that number for this client."
+    try:
+        start, end = _when(b.get("window_start"), "window_start"), _when(b.get("window_end"), "window_end")
+    except ApiError as e:
+        errors.update(e.fields)
+        start = end = None
+    if end and (not start or end <= start):
+        errors["window_end"] = "Needs window_start, and must be after it."
+    if errors:
+        raise ApiError(400, "validation_error", "Fix the listed fields.", errors)
+    batch = PatchBatch.objects.create(
+        client=client, item=item, title=str(b["title"]).strip()[:200], summary=str(b.get("summary", ""))[:4000],
+        hosts=hosts, window_start=start, window_end=end, external_ref=str(b.get("external_ref", ""))[:80],
+        created_via="api",
+    )
+    return JsonResponse({"data": batch_json(_get_batch(batch.pk))}, status=201)
+
+
+@endpoint("GET")
+def patch_batch_detail(request, pk):
+    return JsonResponse({"data": batch_json(_get_batch(pk))})
+
+
+@endpoint("POST")
+def patch_batch_result(request, pk):
+    from .approvals import ApprovalError, record_result
+    b = _get_batch(pk)
+    try:
+        record_result(b, str(request.json.get("status", "")), str(request.json.get("content_hash", "")),
+                      str(request.json.get("note", "")))
+    except ApprovalError as e:
+        raise ApiError(409, "conflict", str(e))
+    return JsonResponse({"data": batch_json(_get_batch(pk))})

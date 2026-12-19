@@ -1,0 +1,18 @@
+{% extends "tickets/portal/_base.html" %}
+{% block ptitle %}Link not available{% endblock %}
+{% block portal %}
+<div class="auth-card">
+  {% if reason == 'replaced' %}
+  <h1>There's a newer email</h1>
+  <p class="lede">We sent this request again, so this older link stopped working. Use the button in the most recent email about {{ batch.reference }}, or sign in to the portal.</p>
+  {% elif reason == 'closed' %}
+  <h1>This link has expired</h1>
+  <p class="lede">{% if batch %}{{ batch.reference }} is {{ batch.get_status_display|lower }}. {% endif %}Sign in to the portal to see your approvals.</p>
+  {% else %}
+  <h1>This link doesn't work</h1>
+  <p class="lede">It may have been copied incompletely, or it's no longer valid. Sign in to the portal to see anything waiting for you.</p>
+  {% endif %}
+  <a class="btn btn-lg btn-block" href="{% url 'portal_login' %}">Sign in</a>
+  {% if site.support_phone %}<p class="meta" style="margin-top:14px">Questions? Call {{ site.support_phone }}.</p>{% endif %}
+</div>
+{% endblock %}

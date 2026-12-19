@@ -1,0 +1,34 @@
+{% extends "tickets/portal/_base.html" %}
+{% block ptitle %}{{ item.ticket_number }}{% endblock %}
+{% block portal %}
+<p><a class="crumb" href="{% url 'portal_requests' %}"><svg><use href="#i-back"/></svg>All requests</a></p>
+<span class="tid tid-lg" style="margin-top:14px"><span class="tid-bar {{ item.priority }}"></span><span class="tid-num">{{ item.ticket_number }}</span></span>
+<h1 style="margin-top:12px">{{ item.title }}</h1>
+<p class="meta meta-row" style="margin-top:6px"><span class="status {{ item.status }}">{% if item.status == 'closed' %}Resolved {{ item.closed_at|date:"M j, Y" }}{% else %}Open{% endif %}</span> <span>Opened {{ item.created_at|date:"M j, Y" }}{% if item.created_by %} by {{ item.created_by.get_full_name|default:item.created_by }}{% endif %}</span></p>
+{% if item.description %}<div class="panel panel-body" style="margin-top:16px"><p>{{ item.description|linebreaksbr }}</p></div>{% endif %}
+
+<h2 class="section-title">Conversation</h2>
+<div class="panel">
+  {% if comments %}
+  <ol class="timeline">
+    {% for c in comments %}
+    <li class="event {% if c.author_id != user.id %}work{% endif %}">
+      <span class="event-icon" aria-hidden="true"><svg><use href="#i-chat"/></svg></span>
+      <div>
+        <div class="event-head"><span class="event-who">{% if c.author_id == user.id %}You{% else %}{{ c.author.get_full_name|default:site.organization_name }}{% endif %}</span><span class="event-kind">{{ c.created_at|date:"M j, g:i a" }}</span></div>
+        <p class="event-body">{{ c.body|linebreaksbr }}</p>
+      </div>
+    </li>
+    {% endfor %}
+  </ol>
+  {% else %}
+  <div class="empty"><p>No replies yet. We'll respond here.</p></div>
+  {% endif %}
+</div>
+
+<form method="post" class="panel panel-body form-grid" style="margin-top:16px">{% csrf_token %}
+  <div class="field"><label for="{{ form.body.id_for_label }}">{% if item.status == 'closed' %}Still having trouble? Reply and we'll take another look{% else %}Add a reply{% endif %}</label>{{ form.body }}{{ form.body.errors }}</div>
+  <div class="form-actions"><button class="btn" type="submit">Send reply</button></div>
+  <p class="fineprint">Please don't include patient names or health details. We'll call you if we need them.</p>
+</form>
+{% endblock %}

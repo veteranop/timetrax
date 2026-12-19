@@ -99,6 +99,7 @@ MIDDLEWARE = [
     'django.middleware.common.CommonMiddleware',
     'django.middleware.csrf.CsrfViewMiddleware',
     'django.contrib.auth.middleware.AuthenticationMiddleware',
+    'tickets.portal_guard.PortalHostGuard',
     'django.contrib.messages.middleware.MessageMiddleware',
     'django.middleware.clickjacking.XFrameOptionsMiddleware',
 ]
@@ -202,3 +203,11 @@ TRUSTED_PROXIES = [n for n in os.environ.get('TRUSTED_PROXIES', '127.0.0.1/32,::
 BACKUP_ROOT = os.environ.get('BACKUP_ROOT', str(BASE_DIR / 'backups'))
 # age public key (age1...). When set, backups are encrypted and the server can't read them.
 BACKUP_AGE_RECIPIENT = os.environ.get('BACKUP_AGE_RECIPIENT', '')
+
+# ── Client portal ─────────────────────────────────────────────────────────────
+# Public host(s) for the client portal, e.g. "portal.veteranop.com". On these hosts only the
+# portal is served and only client users can sign in (tickets/portal_guard.py).
+PORTAL_HOSTS = [h.strip() for h in os.environ.get('PORTAL_HOSTS', '').split(',') if h.strip()]
+PORTAL_SESSION_DAYS = int(os.environ.get('PORTAL_SESSION_DAYS', '14'))
+PORTAL_CODE_MINUTES = int(os.environ.get('PORTAL_CODE_MINUTES', '10'))
+PORTAL_CODE_ATTEMPTS = int(os.environ.get('PORTAL_CODE_ATTEMPTS', '5'))

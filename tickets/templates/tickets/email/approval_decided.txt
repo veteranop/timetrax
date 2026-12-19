@@ -1,0 +1,8 @@
+{% load tz %}{% if approved %}Updates approved{% else %}Updates declined{% endif %}: {{ batch.title }} ({{ batch.reference }})
+
+{{ batch.decided_by.get_full_name|default:batch.decided_by.email }} {% if approved %}approved{% else %}declined{% endif %} these updates for {{ batch.client.name }} on {{ batch.decided_at|localtime|date:"D, M j, g:i A" }}.
+{% if approved %}We'll install exactly what was listed. If anything differs, we stop and ask again.{% else %}Nothing will be installed.{% endif %}
+{% if batch.decision_note %}
+Note: {{ batch.decision_note }}
+{% endif %}{% if not for_staff %}
+If this wasn't you, call us right away{% if site.support_phone %} at {{ site.support_phone }}{% endif %}.{% endif %}

@@ -1,0 +1,47 @@
+{% extends "tickets/portal/_preview_base.html" %}
+{% block title %}Approve updates – VeteranOp{% endblock %}
+{% block portal %}
+{% with b=sample.batch %}
+<a class="crumb" href="{% url 'tickets:preview_portal' %}"><svg><use href="#i-back"/></svg>Back to your IT</a>
+<div class="approve-head">
+  <p class="from">Requested by {{ b.requested_by }} on {{ b.requested_on }}, ticket {{ b.ticket }}</p>
+  <h1>Approve security updates for {{ b.host_count }} computers</h1>
+  <p class="lede">These updates fix known security problems. We tested them first without changing anything, and this is exactly what will be installed.</p>
+</div>
+
+<div class="window-card">
+  <div><div class="k">When</div><div class="v">{{ b.window }}</div></div>
+  <div><div class="k">Restarts</div><div class="v">{{ b.restarts }}</div></div>
+  <div><div class="k">Link expires</div><div class="v">{{ b.expires }}</div></div>
+</div>
+
+<h2 class="section-title">What will change</h2>
+<div class="panel">
+  {% for h in b.hosts %}
+  <div class="host">
+    <div class="host-head">
+      <div><span class="host-name">{{ h.name }}</span> <span class="host-role">{{ h.role }}</span></div>
+      <span class="reboot {% if h.reboot %}yes{% else %}no{% endif %}">{% if h.reboot %}Restart needed{% else %}No restart{% endif %}</span>
+    </div>
+    <ul>{% for c in h.changes %}<li>{{ c }}</li>{% endfor %}</ul>
+  </div>
+  {% endfor %}
+</div>
+
+<section class="decide" aria-labelledby="decide-title">
+  <h2 id="decide-title">Your decision</h2>
+  <p class="help">If you decline, nothing is installed and we'll note that these updates were deferred at your request. If you don't answer, nothing is installed either.</p>
+  <form>
+    <div class="field">
+      <label for="approver-name">Type your full name to approve</label>
+      <input type="text" id="approver-name" autocomplete="name" placeholder="{{ sample.person }}" disabled>
+    </div>
+    <div class="decide-actions">
+      <button class="btn btn-lg" type="button" disabled><svg><use href="#i-check"/></svg>Approve updates</button>
+      <button class="btn btn-lg btn-quiet" type="button" disabled>Decline</button>
+    </div>
+  </form>
+  <p class="fineprint">Your approval is recorded with your name, the time and your network address, and applies only to the changes listed above. If anything differs when we install, we stop and ask again.</p>
+</section>
+{% endwith %}
+{% endblock %}

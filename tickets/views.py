@@ -338,13 +338,13 @@ _SAMPLE = {
 @login_required
 def preview_portal(request):
     _require_operator(request.user)
-    return render(request, "tickets/portal/home.html", {"sample": _SAMPLE, "preview": True})
+    return render(request, "tickets/portal/preview_home.html", {"sample": _SAMPLE, "preview": True})
 
 
 @login_required
 def preview_approval(request):
     _require_operator(request.user)
-    return render(request, "tickets/portal/approval.html", {"sample": _SAMPLE, "preview": True})
+    return render(request, "tickets/portal/preview_approval.html", {"sample": _SAMPLE, "preview": True})
 
 
 # ── Reports ───────────────────────────────────────────────────────────────────

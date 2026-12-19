@@ -27,6 +27,8 @@ urlpatterns = [
     path("reset/done/", auth_views.PasswordResetCompleteView.as_view(
         template_name="tickets/password_reset_complete.html",
     ), name="password_reset_complete"),
+    # Client portal (public at PORTAL_HOSTS; see tickets/portal_guard.py)
+    path("portal/", include("tickets.portal_urls")),
     path("", include("tickets.urls")),
     # REST API, version 1 (documented in docs/API.md and /api/v1/openapi.json)
     path("api/v1/", include("tickets.api_v1_urls")),
