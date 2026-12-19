@@ -847,10 +847,31 @@ class DataMigrationTests(TestCase):
     def test_new_ticket_still_triggers_webhook(self):
         from .models import Client, Item
         c = Client.objects.create(name="Clinic B")
-        with _mock.patch("tickets.signals.urllib.request.urlopen") as hook:
+        with _mock.patch.dict("os.environ", {"N8N_TICKET_WEBHOOK": "http://127.0.0.1:5678/webhook/timetrax-triage"}), \
+             _mock.patch("tickets.signals.urllib.request.urlopen") as hook:
             with self.captureOnCommitCallbacks(execute=True):
                 Item.objects.create(title="New", client=c)
         hook.assert_called_once()
+
+    def test_webhook_is_a_noop_when_n8n_ticket_webhook_empty(self):
+        from .models import Client, Item
+        c = Client.objects.create(name="Clinic C")
+        with _mock.patch.dict("os.environ", {"N8N_TICKET_WEBHOOK": ""}), \
+             _mock.patch("tickets.signals.urllib.request.urlopen") as hook:
+            with self.captureOnCommitCallbacks(execute=True):
+                Item.objects.create(title="New", client=c)
+        hook.assert_not_called()
+
+    def test_webhook_is_a_noop_when_n8n_ticket_webhook_unset(self):
+        import os
+        from .models import Client, Item
+        c = Client.objects.create(name="Clinic D")
+        env = {k: v for k, v in os.environ.items() if k != "N8N_TICKET_WEBHOOK"}
+        with _mock.patch.dict("os.environ", env, clear=True), \
+             _mock.patch("tickets.signals.urllib.request.urlopen") as hook:
+            with self.captureOnCommitCallbacks(execute=True):
+                Item.objects.create(title="New", client=c)
+        hook.assert_not_called()
 
     def test_db_counts_command(self):
         from io import StringIO

@@ -143,17 +143,18 @@ hours by customer, unbilled hourly work, hours by person. Each has a page under
 
 ## n8n integration
 
-Every new ticket fires a webhook (`tickets/signals.py`, `post_save` on `Item`)
-to a local n8n instance for AI-powered triage — classification, priority
-assessment, and a suggested first action, posted back as a ticket comment via
-the REST API. It's fire-and-forget: if n8n isn't running, ticket creation
-still succeeds and the failure is just logged.
+AI-powered ticket triage (classification, priority assessment, suggested first
+action) runs in n8n and posts the result back as a ticket comment via the REST
+API. Two wiring options:
 
-- Webhook target: `N8N_TICKET_WEBHOOK` env var, defaults to
-  `http://127.0.0.1:5678/webhook/timetrax-triage`
-- `scripts/setup_n8n_triage.sh` — spins up n8n via Docker Compose and installs
-  the triage workflow (webhook → AI classifier → auto-comment back on the
-  ticket). Requires Docker and `TIMETRAX_API_KEY` set in your environment.
+- **Polling (default, and what the hosted instance uses).** The n8n workflow
+  triggers on a schedule (every 3 min), calls
+  `GET /api/v1/tickets/?updated_since=<cursor>` with the Bearer key, and triages
+  tickets it has not seen yet. No inbound path to n8n is needed — traffic is
+  outbound from n8n only.
+- **Push webhook (legacy).** New tickets fire a webhook from `tickets/signals.py`
+  (`post_save` on `Item`) to `N8N_TICKET_WEBHOOK`. **Empty/unset = disabled** (the
+  default) — the hook is a no-op. Set it to a URL to re-enable the push path.
 
 ```bash
 export TIMETRAX_API_KEY=your-key-here
@@ -161,5 +162,6 @@ export TIMETRAX_API_KEY=your-key-here
 cd scripts/n8n && docker compose up -d
 ```
 
-Then set your OpenAI key in n8n's environment variables and activate the
-"TimeTrax AI Ticket Triage" workflow.
+Then set your model key in n8n's environment variables and activate the
+"TimeTrax AI Ticket Triage" workflow; point the HTTP nodes at your TimeTrax URL
+and the `TimeTrax API` header credential at `Authorization: Bearer <key>`.

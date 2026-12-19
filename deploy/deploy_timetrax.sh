@@ -82,7 +82,9 @@ API_ALLOWED_NETWORKS=$(echo "$API_NETS 127.0.0.1/32" | tr ' ' ',')
 TIMETRAX_API_KEY=$APIKEY
 STRIPE_SECRET_KEY=sk_test_REPLACE_ME
 INVOICE_DAYS_UNTIL_DUE=14
-N8N_TICKET_WEBHOOK=http://127.0.0.1:5678/webhook/timetrax-triage
+# Triage runs in n8n by POLLING /api/v1/tickets/?updated_since=... — leave empty
+# to disable the post_save push webhook (empty = no-op).
+N8N_TICKET_WEBHOOK=
 BACKUP_ROOT=$BACKUP_ROOT
 # age public key (age1...) to encrypt backups; the private key never goes on this server.
 BACKUP_AGE_RECIPIENT=
