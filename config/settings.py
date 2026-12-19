@@ -57,6 +57,28 @@ LOGIN_URL = 'login'
 LOGIN_REDIRECT_URL = 'tickets:list'
 LOGOUT_REDIRECT_URL = 'login'
 
+# ── Password recovery / email ────────────────────────────────────────────────
+# "Forgot password?" emails a one-time reset link (valid for 24 hours). Mail goes
+# out over SMTP when EMAIL_HOST is set in .env; with no EMAIL_HOST the console
+# backend is used instead, so links land in the server log/journal (fine for dev,
+# and the reset flow still works before an SMTP account exists).
+EMAIL_HOST = os.environ.get("EMAIL_HOST", "")
+EMAIL_PORT = int(os.environ.get("EMAIL_PORT", "587"))
+EMAIL_HOST_USER = os.environ.get("EMAIL_HOST_USER", "")
+EMAIL_HOST_PASSWORD = os.environ.get("EMAIL_HOST_PASSWORD", "")
+EMAIL_USE_TLS = os.environ.get("EMAIL_USE_TLS", "1") == "1"
+EMAIL_USE_SSL = os.environ.get("EMAIL_USE_SSL", "0") == "1" and not EMAIL_USE_TLS
+EMAIL_TIMEOUT = 15
+DEFAULT_FROM_EMAIL = os.environ.get("DEFAULT_FROM_EMAIL", "TimeTrax <timetrax@veteranop.com>")
+SERVER_EMAIL = DEFAULT_FROM_EMAIL
+EMAIL_BACKEND = os.environ.get(
+    "EMAIL_BACKEND",
+    "django.core.mail.backends.smtp.EmailBackend"
+    if EMAIL_HOST
+    else "django.core.mail.backends.console.EmailBackend",
+)
+PASSWORD_RESET_TIMEOUT = 60 * 60 * 24  # reset links are good for 24 hours
+
 MIDDLEWARE = [
     'tickets.middleware.ApiNetworkGuard',
     'django.middleware.security.SecurityMiddleware',

@@ -1,9 +1,11 @@
+import re
 import types
 from datetime import date, datetime
 from decimal import Decimal
 from unittest import mock
 from django.utils import timezone
 
+from django.core import mail
 from django.test import TestCase, override_settings
 
 from . import billing
@@ -855,3 +857,109 @@ class DataMigrationTests(TestCase):
         from django.core.management import call_command
         buf = StringIO(); call_command("db_counts", stdout=buf)
         self.assertIn("tickets.Item", buf.getvalue())
+
+
+class PasswordRecoveryTests(TestCase):
+    """Self-service reset link (by email or username) and the admin break-glass command."""
+
+    def setUp(self):
+        self.user = User.objects.create_user(
+            "op", email="op@example.com", password="old-password-1", role=User.Role.OPERATOR
+        )
+        self.admin = User.objects.create_superuser(
+            "boss", email="boss@example.com", password="old-password-1"
+        )
+
+    def _request_reset(self, value):
+        return self.client.post("/password-reset/", {"email": value})
+
+    def _extract_path(self, body):
+        url = re.search(r"https?://[^\s]+/reset/[^\s]+", body).group(0)
+        return "/" + url.split("://", 1)[1].split("/", 1)[1]
+
+    def _use_link(self, path, new_password):
+        r = self.client.get(path, follow=True)
+        self.assertContains(r, "Choose a new password")
+        final = r.redirect_chain[-1][0]
+        return self.client.post(
+            final, {"new_password1": new_password, "new_password2": new_password}, follow=True
+        )
+
+    def test_login_page_links_to_password_reset(self):
+        r = self.client.get("/login/")
+        self.assertContains(r, "Forgot password?")
+        self.assertContains(r, "/password-reset/")
+
+    def test_reset_by_email(self):
+        r = self._request_reset("op@example.com")
+        self.assertRedirects(r, "/password-reset/done/")
+        self.assertEqual(len(mail.outbox), 1)
+        self.assertEqual(mail.outbox[0].to, ["op@example.com"])
+        self.assertIn("Reset your TimeTrax password", mail.outbox[0].subject)
+
+        r = self._use_link(self._extract_path(mail.outbox[0].body), "brand-new-pass-2")
+        self.assertContains(r, "Password updated")
+        self.assertFalse(self.client.login(username="op", password="old-password-1"))
+        self.assertTrue(self.client.login(username="op", password="brand-new-pass-2"))
+
+    def test_reset_by_username_finds_the_account(self):
+        r = self._request_reset("op")
+        self.assertRedirects(r, "/password-reset/done/")
+        self.assertEqual(len(mail.outbox), 1)
+        self.assertEqual(mail.outbox[0].to, ["op@example.com"])
+
+    def test_unknown_account_gets_same_response_and_no_mail(self):
+        r = self._request_reset("nobody@example.com")
+        self.assertRedirects(r, "/password-reset/done/")
+        self.assertEqual(len(mail.outbox), 0)
+
+    def test_user_without_email_is_silently_skipped(self):
+        User.objects.create_user("nomail", email="", password="pw", role=User.Role.OPERATOR)
+        r = self._request_reset("nomail")
+        self.assertRedirects(r, "/password-reset/done/")
+        self.assertEqual(len(mail.outbox), 0)
+
+    def test_reset_works_for_a_superuser(self):
+        self._request_reset("boss@example.com")
+        self.assertEqual(len(mail.outbox), 1)
+        r = self._use_link(self._extract_path(mail.outbox[0].body), "tired-admin-pass-9")
+        self.assertContains(r, "Password updated")
+        self.assertTrue(self.client.login(username="boss", password="tired-admin-pass-9"))
+
+    def test_bad_token_shows_expired_message(self):
+        from django.utils.encoding import force_bytes
+        from django.utils.http import urlsafe_base64_encode
+        uid = urlsafe_base64_encode(force_bytes(self.user.pk))
+        r = self.client.get(f"/reset/{uid}/not-a-real-token/")
+        self.assertEqual(r.status_code, 200)
+        self.assertContains(r, "no longer valid")
+        self.assertContains(r, "Request a new link")
+
+    def test_link_is_single_use(self):
+        self._request_reset("op@example.com")
+        path = self._extract_path(mail.outbox[0].body)
+        self._use_link(path, "brand-new-pass-2")
+        r = self.client.get(path, follow=True)
+        self.assertContains(r, "no longer valid")
+
+    def test_break_glass_command_prints_working_link(self):
+        from io import StringIO
+        from django.core.management import call_command
+        out = StringIO()
+        call_command("password_reset_link", "boss", stdout=out)
+        text = out.getvalue()
+        self.assertIn("Password reset link for boss", text)
+        path = self._extract_path(text)
+        r = self._use_link(path, "recovered-admin-pass-7")
+        self.assertContains(r, "Password updated")
+        self.assertTrue(self.client.login(username="boss", password="recovered-admin-pass-7"))
+
+    def test_break_glass_command_rejects_unknown_and_inactive(self):
+        from io import StringIO
+        from django.core.management import call_command
+        from django.core.management.base import CommandError
+        with self.assertRaises(CommandError):
+            call_command("password_reset_link", "ghost", stdout=StringIO())
+        User.objects.filter(pk=self.user.pk).update(is_active=False)
+        with self.assertRaises(CommandError):
+            call_command("password_reset_link", "op", stdout=StringIO())

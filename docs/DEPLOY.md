@@ -152,7 +152,32 @@ sudo -u postgres pg_restore --no-owner --role=timetrax -d timetrax restore.pgdum
 sudo systemctl start timetrax
 ```
 
-## 5. Updating
+## 5. Password recovery
+
+**Self-service.** The sign-in page has a **Forgot password?** link. The user enters the
+email address **or username** on their account and gets an email with a one-time link
+(valid 24 hours) to choose a new password. Works for every active account, superusers
+included.
+
+Mail goes out over SMTP when `.env` has `EMAIL_HOST` set (plus `EMAIL_PORT`,
+`EMAIL_HOST_USER`, `EMAIL_HOST_PASSWORD`, `EMAIL_USE_TLS`, `DEFAULT_FROM_EMAIL`); restart
+`timetrax` after editing. **With no `EMAIL_HOST`, the reset email is printed to the
+journal instead** (`journalctl -u timetrax -n 50` shows the link), so the flow still works
+before an SMTP account exists.
+
+**Admin break-glass (no email needed).** On the server, print a link and open it in a
+browser on the VPN:
+
+```bash
+sudo -u timetrax bash -c 'set -a; . /opt/timetrax/.env; set +a;
+  export DJANGO_SETTINGS_MODULE=config.settings_prod
+  .venv/bin/python manage.py password_reset_link <username>'
+```
+
+The link opens the same set-password form; single-use, expires after 24 hours.
+`manage.py changepassword <username>` also works.
+
+## 6. Updating
 
 Re-run the script with the same variables (it pulls `BRANCH`, installs deps, migrates and
 restarts), or by hand: `git pull`, `pip install -r requirements.txt`, `manage.py migrate`,

@@ -1,4 +1,7 @@
 from django import forms
+from django.contrib.auth import get_user_model
+from django.contrib.auth.forms import PasswordResetForm
+from django.db.models import Q
 
 from .models import BackupLocation, Comment, Item, SiteSettings, WorkNote
 
@@ -86,6 +89,33 @@ class SiteSettingsForm(forms.ModelForm):
         if not 1 <= v <= 365:
             raise forms.ValidationError("Keep between 1 and 365 backups.")
         return v
+
+
+class PasswordResetRequestForm(PasswordResetForm):
+    """Password reset lookup by email *or* username.
+
+    Django's stock form matches email addresses only, which is no use to someone
+    who can't reach that mailbox — or never knew which address was on the
+    account. Accepting the username too covers both, and the response stays
+    generic whether or not anything matched (no account enumeration).
+    """
+
+    email = forms.CharField(
+        label="Email or username",
+        max_length=254,
+        widget=forms.TextInput(attrs={
+            "autofocus": True, "autocapitalize": "none", "autocomplete": "username",
+            "spellcheck": "false", "size": 40,
+        }),
+    )
+
+    def get_users(self, value):
+        users = get_user_model().objects.filter(
+            Q(email__iexact=value) | Q(username__iexact=value), is_active=True
+        )
+        # send_mail needs an address; accounts without one are silently skipped
+        # (same generic response to the visitor).
+        return [u for u in users if u.has_usable_password() and u.email]
 
 
 class BackupLocationForm(forms.ModelForm):

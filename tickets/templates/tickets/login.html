@@ -24,6 +24,7 @@
         <div class="field"><label for="{{ form.password.id_for_label }}">Password</label>{{ form.password }}</div>
         <button class="btn btn-lg btn-block" type="submit">Sign in</button>
       </form>
+      <p class="alt-link"><a href="{% url 'password_reset' %}">Forgot password?</a></p>
     </div>
   </main>
 </div>

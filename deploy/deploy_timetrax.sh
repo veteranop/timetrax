@@ -86,6 +86,14 @@ N8N_TICKET_WEBHOOK=http://127.0.0.1:5678/webhook/timetrax-triage
 BACKUP_ROOT=$BACKUP_ROOT
 # age public key (age1...) to encrypt backups; the private key never goes on this server.
 BACKUP_AGE_RECIPIENT=
+# Password-recovery email. Leave EMAIL_HOST empty to print reset links to the journal;
+# for real delivery use SMTP (e.g. Workspace smtp.gmail.com:587 + an app password).
+EMAIL_HOST=
+EMAIL_PORT=587
+EMAIL_HOST_USER=
+EMAIL_HOST_PASSWORD=
+EMAIL_USE_TLS=1
+DEFAULT_FROM_EMAIL=timetrax@veteranop.com
 ENV
   if [ "$USE_POSTGRES" = "1" ]; then
     cat >> $ENV_FILE <<ENV
