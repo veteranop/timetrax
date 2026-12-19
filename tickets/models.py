@@ -298,7 +298,10 @@ class Comment(models.Model):
         settings.AUTH_USER_MODEL, on_delete=models.SET_NULL, null=True, blank=True
     )
     source = models.CharField(
-        max_length=10, choices=Source.choices, default=Source.HUMAN
+        # 32, not 10: the live data carries historical source tags longer than 10 chars
+        # (inbox-monitor, cyber-officer, infidel-manager…). Widened in 0010 so the
+        # SQLite→Postgres import keeps the provenance instead of truncating it.
+        max_length=32, choices=Source.choices, default=Source.HUMAN
     )
     body = models.TextField()
     created_at = models.DateTimeField(auto_now_add=True)
