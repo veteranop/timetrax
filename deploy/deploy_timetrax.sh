@@ -65,7 +65,8 @@ install -d -m 700 -o $APP_USER -g $APP_USER "$BACKUP_ROOT"
 ENV_FILE=$APP_DIR/.env
 if [ ! -f $ENV_FILE ]; then
   echo "==> .env (secrets generated here; fill in Stripe/age keys afterwards)"
-  SECRET=$($APP_DIR/.venv/bin/python -c "from django.core.management.utils import get_random_secret_key as k; print(k())")
+  # shell-safe: the Django get_random_secret_key charset (!@#$%^&*()...) breaks sourcing of this .env
+  SECRET=$($APP_DIR/.venv/bin/python -c "import secrets; print(secrets.token_urlsafe(64))")
   APIKEY=$(openssl rand -hex 32)
   DBPASS=$(openssl rand -hex 24)
   cat > $ENV_FILE <<ENV
