@@ -1,6 +1,6 @@
 from django import forms
 
-from .models import Comment, Item, SiteSettings, WorkNote
+from .models import BackupLocation, Comment, Item, SiteSettings, WorkNote
 
 
 class TicketForm(forms.ModelForm):
@@ -55,7 +55,8 @@ class SiteSettingsForm(forms.ModelForm):
     class Meta:
         model = SiteSettings
         fields = ["organization_name", "support_email", "support_phone",
-                  "invoice_days_until_due", "default_priority", "client_reports_show_hours"]
+                  "invoice_days_until_due", "default_priority", "client_reports_show_hours",
+                  "backups_enabled", "backup_keep"]
         labels = {
             "organization_name": "Organization name",
             "support_email": "Support email",
@@ -63,6 +64,8 @@ class SiteSettingsForm(forms.ModelForm):
             "invoice_days_until_due": "Invoice due after (days)",
             "default_priority": "Default priority for new tickets",
             "client_reports_show_hours": "Show hours on client service reports",
+            "backups_enabled": "Back up the database",
+            "backup_keep": "Backups to keep per location",
         }
         help_texts = {
             "organization_name": "Shown on the sign-in page and to client users.",
@@ -71,4 +74,35 @@ class SiteSettingsForm(forms.ModelForm):
             "invoice_days_until_due": "Net terms on new draft invoices in Stripe.",
             "client_reports_show_hours": "Off by default. Turn on if clients should see time spent per request.",
         }
-        widgets = {"invoice_days_until_due": forms.NumberInput(attrs={"min": 0, "max": 120})}
+        widgets = {
+            "invoice_days_until_due": forms.NumberInput(attrs={"min": 0, "max": 120}),
+            "backup_keep": forms.NumberInput(attrs={"min": 1, "max": 365}),
+            "backups_enabled": forms.CheckboxInput(attrs={"role": "switch", "class": "switch"}),
+            "client_reports_show_hours": forms.CheckboxInput(attrs={"role": "switch", "class": "switch"}),
+        }
+
+    def clean_backup_keep(self):
+        v = self.cleaned_data["backup_keep"]
+        if not 1 <= v <= 365:
+            raise forms.ValidationError("Keep between 1 and 365 backups.")
+        return v
+
+
+class BackupLocationForm(forms.ModelForm):
+    class Meta:
+        model = BackupLocation
+        fields = ["label", "path"]
+        labels = {"label": "Name", "path": "Folder"}
+        widgets = {
+            "label": forms.TextInput(attrs={"placeholder": "Nightly on server"}),
+            "path": forms.TextInput(attrs={"placeholder": "nightly"}),
+        }
+
+    def clean_path(self):
+        from .backup import BackupError, resolve_local
+        path = self.cleaned_data.get("path") or "local"
+        try:
+            resolve_local(path)
+        except BackupError as e:
+            raise forms.ValidationError(str(e))
+        return path.strip().strip("/")

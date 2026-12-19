@@ -419,7 +419,7 @@ class ReportsAndSettingsTests(TestCase):
         self.assertEqual(self.client.get("/settings/").status_code, 200)
         r = self.client.post("/settings/", {"organization_name": "VeteranOp, LLC", "support_email": "help@example.com",
                                             "support_phone": "208-555-0100", "invoice_days_until_due": 30,
-                                            "default_priority": "H"})
+                                            "default_priority": "H", "backup_keep": 14})
         self.assertEqual(r.status_code, 302)
         s = SiteSettings.load()
         self.assertEqual(s.invoice_days_until_due, 30)
@@ -722,3 +722,99 @@ class McpServerTests(TestCase):
         with self.assertRaises(SystemExit):
             self.m._require_private("8.8.8.8")
         self.m._require_private("10.90.0.2")
+
+
+class BackupTests(TestCase):
+    def setUp(self):
+        import tempfile
+        from .models import Client, Item, User
+        self.tmp = tempfile.mkdtemp()
+        self.override = override_settings(BACKUP_ROOT=self.tmp, BACKUP_AGE_RECIPIENT="")
+        self.override.enable()
+        self.admin = User.objects.create_superuser("root", "r@example.com", "pw")
+        self.op = User.objects.create_user("op", password="pw", role=User.Role.OPERATOR, is_staff=True)
+        Item.objects.create(title="Something", client=Client.objects.create(name="C"))
+
+    def tearDown(self):
+        import shutil
+        self.override.disable()
+        shutil.rmtree(self.tmp, ignore_errors=True)
+
+    def enable(self, keep=2):
+        from .models import SiteSettings
+        s = SiteSettings.load(); s.backups_enabled = True; s.backup_keep = keep; s.save()
+
+    def test_backup_writes_file_and_prunes(self):
+        import os, sqlite3, time
+        from .backup import run_backup
+        from .models import BackupLocation
+        self.enable(keep=2)
+        loc = BackupLocation.objects.create(label="Nightly", path="nightly")
+        names = []
+        for i in range(3):
+            runs = run_backup(user=self.admin)
+            self.assertEqual(runs[0].status, "ok", runs[0].error)
+            names.append(runs[0].filename)
+            time.sleep(1.05)  # distinct timestamps in filenames
+        folder = os.path.join(self.tmp, "nightly")
+        files = sorted(os.listdir(folder))
+        self.assertEqual(len(files), 2)
+        self.assertNotIn(names[0], files)
+        self.assertEqual(oct(os.stat(os.path.join(folder, files[0])).st_mode & 0o777), "0o600")
+        # the copy is a readable SQLite database with the tickets table
+        con = sqlite3.connect(os.path.join(folder, files[-1]))
+        self.assertTrue(con.execute("select count(*) from tickets_item").fetchone()[0] >= 1)
+        con.close()
+
+    def test_backup_refused_when_off_or_no_location(self):
+        from .backup import BackupError, run_backup
+        from .models import BackupLocation
+        with self.assertRaises(BackupError):
+            run_backup()
+        self.enable()
+        with self.assertRaises(BackupError):
+            run_backup()
+        BackupLocation.objects.create(label="Paused", path="p", enabled=False)
+        with self.assertRaises(BackupError):
+            run_backup()
+
+    def test_location_cannot_escape_backup_root(self):
+        from .backup import BackupError, resolve_local
+        for bad in ("../etc", "/etc/../../root", "a/../../x", "~root"):
+            with self.assertRaises(BackupError, msg=bad):
+                resolve_local(bad)
+        self.client.login(username="root", password="pw")
+        r = self.client.post("/settings/", {"action": "add_location", "label": "Evil", "path": "../../etc"})
+        self.assertEqual(r.status_code, 200)
+        from .models import BackupLocation
+        self.assertFalse(BackupLocation.objects.exists())
+
+    def test_settings_button_flow(self):
+        from .models import BackupLocation, BackupRun
+        self.client.login(username="root", password="pw")
+        self.client.post("/settings/", {"action": "add_location", "label": "Server", "path": "server"})
+        loc = BackupLocation.objects.get()
+        r = self.client.post("/settings/", {"action": "backup_now"}, follow=True)
+        self.assertContains(r, "Backup didn&#x27;t run: Backups are turned off")
+        self.enable()
+        r = self.client.post("/settings/", {"action": "backup_now"}, follow=True)
+        self.assertContains(r, "Backed up to 1 location")
+        self.assertEqual(BackupRun.objects.filter(status="ok").count(), 1)
+        self.client.post("/settings/", {"action": "toggle_location", "location": loc.pk})
+        loc.refresh_from_db(); self.assertFalse(loc.enabled)
+
+    def test_backup_actions_admin_only(self):
+        self.enable()
+        self.client.login(username="op", password="pw")
+        for action in ("backup_now", "add_location"):
+            self.assertEqual(self.client.post("/settings/", {"action": action, "label": "x", "path": "x"}).status_code, 404)
+
+    def test_management_command(self):
+        from django.core.management import call_command
+        from django.core.management.base import CommandError
+        from .models import BackupLocation
+        with self.assertRaises(CommandError):
+            call_command("backup_db")
+        self.enable()
+        BackupLocation.objects.create(label="Nightly", path="nightly")
+        call_command("backup_db")

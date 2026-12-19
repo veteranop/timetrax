@@ -322,6 +322,12 @@ class SiteSettings(models.Model):
     default_priority = models.CharField(
         max_length=1, choices=Item.Priority.choices, default=Item.Priority.MEDIUM
     )
+    backups_enabled = models.BooleanField(
+        default=False, help_text="Allow database backups from this page and the nightly job."
+    )
+    backup_keep = models.PositiveSmallIntegerField(
+        default=14, help_text="How many backups to keep in each location; older ones are deleted."
+    )
     client_reports_show_hours = models.BooleanField(
         default=False, help_text="Include hours worked on monthly service reports clients can see."
     )
@@ -347,3 +353,49 @@ class SiteSettings(models.Model):
             pk=1, defaults={"invoice_days_until_due": getattr(settings, "INVOICE_DAYS_UNTIL_DUE", 14)}
         )
         return obj
+
+
+class BackupLocation(models.Model):
+    """Where database backups are written. Only server folders exist today; cloud kinds are
+    reserved so Google Drive / OneDrive can be added later without changing the UI."""
+
+    class Kind(models.TextChoices):
+        LOCAL = "local", "Folder on the server"
+        GDRIVE = "gdrive", "Google Drive"
+        ONEDRIVE = "onedrive", "OneDrive"
+
+    kind = models.CharField(max_length=20, choices=Kind.choices, default=Kind.LOCAL)
+    label = models.CharField(max_length=80)
+    path = models.CharField(max_length=255, blank=True,
+                            help_text="For server folders: a folder name inside the backup root.")
+    enabled = models.BooleanField(default=True)
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        ordering = ["created_at"]
+
+    def __str__(self):
+        return self.label
+
+
+class BackupRun(models.Model):
+    """One backup attempt to one location: the audit trail shown in Settings."""
+
+    class Status(models.TextChoices):
+        OK = "ok", "Succeeded"
+        FAILED = "failed", "Failed"
+
+    location = models.ForeignKey(BackupLocation, on_delete=models.SET_NULL, null=True, related_name="runs")
+    location_label = models.CharField(max_length=80)
+    trigger = models.CharField(max_length=20)  # "manual" or "scheduled"
+    started_by = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.SET_NULL, null=True, blank=True)
+    status = models.CharField(max_length=10, choices=Status.choices)
+    filename = models.CharField(max_length=255, blank=True)
+    size_bytes = models.BigIntegerField(default=0)
+    encrypted = models.BooleanField(default=False)
+    error = models.TextField(blank=True)
+    started_at = models.DateTimeField(auto_now_add=True)
+    finished_at = models.DateTimeField(null=True, blank=True)
+
+    class Meta:
+        ordering = ["-started_at"]

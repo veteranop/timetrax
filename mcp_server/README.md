@@ -36,9 +36,9 @@ pip install -r mcp_server/requirements.txt
 
 | Variable | |
 |---|---|
-| `TIMETRAX_URL` | TimeTrax over the VPN, e.g. `https://10.90.0.1` |
+| `TIMETRAX_URL` | TimeTrax over the VPN, e.g. `https://10.88.0.10` |
 | `TIMETRAX_API_KEY` | The API key from the server's env file |
-| `TIMETRAX_CA_BUNDLE` | Optional: path to TimeTrax's certificate if it's self-signed |
+| `TIMETRAX_CA_BUNDLE` | Path to Caddy's root certificate from the TimeTrax server (see docs/DEPLOY.md) |
 | `TIMETRAX_MCP_ALLOW_WRITE` | `0` for read-only tools |
 
 Example client config (Claude Desktop / Hermes style):
@@ -50,7 +50,7 @@ Example client config (Claude Desktop / Hermes style):
       "command": "/path/to/.venv/bin/python",
       "args": ["/path/to/timetrax/mcp_server/timetrax_mcp.py"],
       "env": {
-        "TIMETRAX_URL": "https://10.90.0.1",
+        "TIMETRAX_URL": "https://10.88.0.10",
         "TIMETRAX_API_KEY": "…",
         "TIMETRAX_CA_BUNDLE": "/path/to/timetrax-cert.pem"
       }
@@ -74,7 +74,7 @@ be used to reach TimeTrax from anywhere else.
 
 ```bash
 export MCP_HTTP_TOKEN=$(openssl rand -hex 32)
-python mcp_server/timetrax_mcp.py --http --host 10.90.0.2 --port 8765
+python mcp_server/timetrax_mcp.py --http --host 10.88.0.2 --port 8765
 ```
 
 - It refuses to bind to `0.0.0.0` or any public address; only private/VPN ranges
@@ -82,7 +82,8 @@ python mcp_server/timetrax_mcp.py --http --host 10.90.0.2 --port 8765
 - Every request needs `Authorization: Bearer $MCP_HTTP_TOKEN`.
 - Add a firewall rule so only VPN peers can reach the port, e.g.
   `ufw allow in on wg0 to any port 8765 proto tcp` and nothing else for 8765.
-- The endpoint is `http://10.90.0.2:8765/mcp` (WireGuard already encrypts the hop).
+- Prefer stdio unless you need it: HTTP mode adds a listening service.
+- The endpoint is `http://10.88.0.2:8765/mcp` (WireGuard already encrypts the hop).
 
 ## Security notes
 

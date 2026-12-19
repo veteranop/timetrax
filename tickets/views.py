@@ -17,8 +17,8 @@ import csv
 from django.http import StreamingHttpResponse
 
 from . import canned, reports
-from .forms import CommentForm, SiteSettingsForm, TicketForm, WorkNoteForm
-from .models import Client, Comment, Invoice, Item, SiteSettings, User, WorkNote
+from .forms import BackupLocationForm, CommentForm, SiteSettingsForm, TicketForm, WorkNoteForm
+from .models import BackupLocation, BackupRun, Client, Comment, Invoice, Item, SiteSettings, User, WorkNote
 
 
 # ── Tenant boundary helpers ──────────────────────────────────────────────────
@@ -448,26 +448,79 @@ def canned_report_view(request, slug):
 def settings_view(request):
     if not request.user.is_superuser:
         raise Http404
+    from . import backup
     obj = SiteSettings.load()
+    form = SiteSettingsForm(instance=obj)
+    loc_form = BackupLocationForm()
+
     if request.method == "POST":
-        form = SiteSettingsForm(request.POST, instance=obj)
-        if form.is_valid():
-            saved = form.save(commit=False)
-            saved.updated_by = request.user
-            saved.save()
-            messages.success(request, "Settings saved.")
-            return redirect("tickets:settings")
-    else:
-        form = SiteSettingsForm(instance=obj)
+        action = request.POST.get("action", "save")
+        if action == "save":
+            form = SiteSettingsForm(request.POST, instance=obj)
+            if form.is_valid():
+                saved = form.save(commit=False)
+                saved.updated_by = request.user
+                saved.save()
+                messages.success(request, "Settings saved.")
+                return redirect("tickets:settings")
+        elif action == "add_location":
+            loc_form = BackupLocationForm(request.POST)
+            if loc_form.is_valid():
+                loc = loc_form.save()
+                messages.success(request, f"Added backup location \u201c{loc.label}\u201d.")
+                return redirect(f"{reverse('tickets:settings')}#backups")
+        elif action in ("toggle_location", "delete_location"):
+            loc = get_object_or_404(BackupLocation, pk=request.POST.get("location"))
+            if action == "toggle_location":
+                loc.enabled = not loc.enabled
+                loc.save(update_fields=["enabled"])
+                messages.success(request, f"\u201c{loc.label}\u201d {'enabled' if loc.enabled else 'paused'}.")
+            else:
+                loc.delete()  # files already written stay on disk
+                messages.success(request, f"Removed \u201c{loc.label}\u201d. Backups already written there were kept.")
+            return redirect(f"{reverse('tickets:settings')}#backups")
+        elif action == "backup_now":
+            try:
+                runs = backup.run_backup(trigger="manual", user=request.user)
+                ok = [r for r in runs if r.status == BackupRun.Status.OK]
+                bad = [r for r in runs if r.status != BackupRun.Status.OK]
+                if ok:
+                    messages.success(request, f"Backed up to {len(ok)} location{'s' if len(ok) != 1 else ''}: {ok[0].filename}.")
+                for r in bad:
+                    messages.error(request, f"Backup to \u201c{r.location_label}\u201d failed: {r.error}")
+            except backup.BackupError as e:
+                messages.error(request, f"Backup didn't run: {e}")
+            return redirect(f"{reverse('tickets:settings')}#backups")
+        else:
+            raise Http404
+
     import django
+    locations = []
+    for loc in BackupLocation.objects.all():
+        try:
+            where = str(backup.resolve_local(loc.path)) if loc.kind == BackupLocation.Kind.LOCAL else ""
+        except backup.BackupError:
+            where = "Invalid folder"
+        locations.append({"obj": loc, "where": where})
     return render(request, "tickets/settings.html", {
-        "form": form, "obj": obj,
+        "form": form, "obj": obj, "loc_form": loc_form, "locations": locations,
+        "runs": BackupRun.objects.select_related("started_by")[:10],
+        "backup_root": str(backup.backup_root()),
+        "backup_encrypted": bool(settings.BACKUP_AGE_RECIPIENT.strip()),
+        "can_backup": obj.backups_enabled and any(l["obj"].enabled for l in locations),
         "system": [
             ("Stripe", "Test mode" if settings.STRIPE_TEST_MODE else ("Live" if settings.STRIPE_SECRET_KEY else "Not configured")),
             ("REST API key", "Set" if os.environ.get("TIMETRAX_API_KEY") else "Not set"),
+            ("API allowed from", ", ".join(settings.API_ALLOWED_NETWORKS) or "Anywhere (development)"),
+            ("Database", connection_engine()),
             ("Triage webhook", os.environ.get("N8N_TICKET_WEBHOOK", "Default (local n8n)")),
             ("Debug mode", "On" if settings.DEBUG else "Off"),
             ("Django", django.get_version()),
             ("Time zone", settings.TIME_ZONE),
         ],
     })
+
+
+def connection_engine():
+    from django.db import connection
+    return "Postgres" if connection.vendor == "postgresql" else connection.vendor.capitalize()

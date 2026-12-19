@@ -22,3 +22,6 @@ scripts/n8n/data/
 .idea/
 .vscode/
 .obsidian/
+
+# local database backups
+/backups/

@@ -81,6 +81,12 @@ Every page goes through one tenant boundary, `Item.objects.for_user(user)`:
 - The REST API key is an integration credential with full access; keep it to trusted
   automation.
 
+## Deploying
+
+Production runs on a small VPS reachable only over the existing WireGuard VPN, with
+HTTPS from Caddy's internal CA, Postgres, and database backups managed from Settings.
+See [docs/DEPLOY.md](docs/DEPLOY.md).
+
 ## Setup
 
 ```bash

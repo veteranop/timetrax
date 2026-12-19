@@ -4,29 +4,120 @@
 {% block subheading %}<p class="sub">{% if obj.updated_by %}Last changed {{ obj.updated_at|date:"M j, Y, g:i a" }} by {{ obj.updated_by }}{% else %}Only administrators can see this page.{% endif %}</p>{% endblock %}
 {% block content %}
 <div class="settings-grid">
-  <form method="post" class="panel">{% csrf_token %}
-    <div class="panel-head"><h2>Organization</h2></div>
-    <div class="panel-body form-grid">
+  <div class="stack-24">
+    <form method="post" class="panel" id="general">{% csrf_token %}
+      <input type="hidden" name="action" value="save">
       {{ form.non_field_errors }}
-      {% for f in form %}
-      {% if f.name == "invoice_days_until_due" %}</div><div class="panel-head" style="padding-top:4px"><h2>Tickets and billing</h2></div><div class="panel-body form-grid">{% endif %}
-      <div class="field">
-        <label for="{{ f.id_for_label }}">{{ f.label }}</label>
-        {{ f }}
-        {% if f.help_text %}<span class="help">{{ f.help_text }}</span>{% endif %}
-        {{ f.errors }}
+      <div class="panel-head"><h2>Organization</h2></div>
+      <div class="panel-body form-grid">
+        {% include "tickets/_field.html" with f=form.organization_name %}
+        <div class="form-2">
+          {% include "tickets/_field.html" with f=form.support_email %}
+          {% include "tickets/_field.html" with f=form.support_phone %}
+        </div>
       </div>
-      {% endfor %}
-      <div class="form-actions"><button class="btn" type="submit">Save settings</button></div>
-    </div>
-  </form>
+      <div class="panel-head"><h2>Tickets and billing</h2></div>
+      <div class="panel-body form-grid">
+        <div class="form-2">
+          {% include "tickets/_field.html" with f=form.invoice_days_until_due %}
+          {% include "tickets/_field.html" with f=form.default_priority %}
+        </div>
+        {% include "tickets/_switch.html" with f=form.client_reports_show_hours %}
+      </div>
+      <div class="panel-head" id="backups"><h2>Database backups</h2></div>
+      <div class="panel-body form-grid">
+        {% include "tickets/_switch.html" with f=form.backups_enabled %}
+        <div style="max-width:220px">{% include "tickets/_field.html" with f=form.backup_keep %}</div>
+        <div class="form-actions"><button class="btn" type="submit">Save settings</button></div>
+      </div>
+    </form>
 
-  <aside class="panel" aria-labelledby="sys-title">
-    <div class="panel-head"><h2 id="sys-title">System</h2></div>
-    <dl class="facts" style="margin-top:8px">
-      {% for k, v in system %}<div class="fact"><dt>{{ k }}</dt><dd>{{ v }}</dd></div>{% endfor %}
-    </dl>
-    <div class="panel-body"><p class="meta">Secrets live in the server's environment file and are never shown here. Change them on the server, then restart TimeTrax.</p></div>
+    <section class="panel" aria-labelledby="loc-title">
+      <div class="panel-head">
+        <h2 id="loc-title">Backup locations</h2>
+        <form method="post">{% csrf_token %}<input type="hidden" name="action" value="backup_now">
+          <button class="btn" type="submit" {% if not can_backup %}disabled title="Turn on backups and add a location first"{% endif %}><svg><use href="#i-download"/></svg>Back up now</button>
+        </form>
+      </div>
+      <div class="panel-body">
+        {% if not obj.backups_enabled %}<p class="flash warning" style="margin-bottom:14px">Backups are off. Turn on <b>Back up the database</b> above and save to use these locations.</p>{% endif %}
+        <ul class="loc-list">
+          {% for l in locations %}
+          <li class="{% if not l.obj.enabled %}paused{% endif %}">
+            <div>
+              <div class="loc-name">{{ l.obj.label }}{% if not l.obj.enabled %} <span class="tag">Paused</span>{% endif %}</div>
+              <div class="meta">{{ l.obj.get_kind_display }}: <code>{{ l.where }}</code></div>
+            </div>
+            <form method="post">{% csrf_token %}<input type="hidden" name="location" value="{{ l.obj.pk }}">
+              <button class="btn btn-quiet" name="action" value="toggle_location">{% if l.obj.enabled %}Pause{% else %}Resume{% endif %}</button>
+              <button class="btn btn-danger" name="action" value="delete_location" onclick="return confirm('Remove this location? Backups already written there are kept.')">Remove</button>
+            </form>
+          </li>
+          {% empty %}
+          <li class="meta">No locations yet. Add a folder on the server below.</li>
+          {% endfor %}
+          <li class="future"><div><div class="loc-name">Google Drive</div><div class="meta">Connect your account to send backups straight to Drive. Coming later.</div></div><button class="btn btn-quiet" type="button" disabled>Connect</button></li>
+          <li class="future"><div><div class="loc-name">OneDrive</div><div class="meta">Connect your account to send backups straight to OneDrive. Coming later.</div></div><button class="btn btn-quiet" type="button" disabled>Connect</button></li>
+        </ul>
+
+        <form method="post" class="add-loc">{% csrf_token %}<input type="hidden" name="action" value="add_location">
+          <h3>Add a folder on the server</h3>
+          <div class="form-2">
+            {% include "tickets/_field.html" with f=loc_form.label %}
+            <div class="field">
+              <label for="{{ loc_form.path.id_for_label }}">Folder</label>
+              <div class="prefixed"><span>{{ backup_root }}/</span>{{ loc_form.path }}</div>
+              <span class="help">Created if it doesn't exist. Locations must be inside the backup root.</span>
+              {{ loc_form.path.errors }}
+            </div>
+          </div>
+          <div class="form-actions" style="margin-top:12px"><button class="btn btn-quiet" type="submit">Add location</button></div>
+        </form>
+      </div>
+    </section>
+
+    <section class="panel" aria-labelledby="runs-title">
+      <div class="panel-head"><h2 id="runs-title">Recent backups</h2></div>
+      <div class="table-wrap">
+        <table class="grid">
+          <thead><tr><th scope="col">When</th><th scope="col">Location</th><th scope="col">Result</th><th scope="col" class="r hide-sm">Size</th><th scope="col" class="hide-sm">Started by</th></tr></thead>
+          <tbody>
+            {% for r in runs %}
+            <tr>
+              <td class="meta nowrap">{{ r.started_at|date:"M j, g:i a" }}</td>
+              <td>{{ r.location_label }}{% if r.filename %}<div class="meta file-name" title="{{ r.filename }}">{{ r.filename }}</div>{% endif %}</td>
+              <td>{% if r.status == 'ok' %}<span class="status open">Succeeded</span>{% if r.encrypted %} <span class="tag live">Encrypted</span>{% endif %}{% else %}<span class="pri H">Failed</span> <span class="meta">{{ r.error|truncatechars:90 }}</span>{% endif %}</td>
+              <td class="r hide-sm num">{{ r.size_bytes|filesizeformat }}</td>
+              <td class="meta hide-sm">{% if r.trigger == 'scheduled' %}Nightly job{% else %}{{ r.started_by|default:"–" }}{% endif %}</td>
+            </tr>
+            {% empty %}
+            <tr><td colspan="5" class="empty"><p>No backups yet.</p></td></tr>
+            {% endfor %}
+          </tbody>
+        </table>
+      </div>
+    </section>
+  </div>
+
+  <aside class="stack-24">
+    <section class="panel" aria-labelledby="bk-title">
+      <div class="panel-head"><h2 id="bk-title">How backups work</h2></div>
+      <dl class="facts" style="margin-top:8px">
+        <div class="fact"><dt>Backup root</dt><dd><code>{{ backup_root }}</code></dd></div>
+        <div class="fact"><dt>Encryption</dt><dd>{% if backup_encrypted %}<span class="status open">On (age)</span>{% else %}<span class="pri M">Off</span>{% endif %}</dd></div>
+        <div class="fact"><dt>Nightly job</dt><dd><code>manage.py backup_db</code></dd></div>
+      </dl>
+      <div class="panel-body">
+        <p class="meta">"Back up now" and the nightly job write the same file to every enabled location and delete the oldest beyond the keep count.{% if not backup_encrypted %} Set <code>BACKUP_AGE_RECIPIENT</code> in the server's env file to encrypt backups so the server can't read them back.{% endif %} Copy files off the server (rclone or similar) until Drive and OneDrive are connected here.</p>
+      </div>
+    </section>
+    <section class="panel" aria-labelledby="sys-title">
+      <div class="panel-head"><h2 id="sys-title">System</h2></div>
+      <dl class="facts" style="margin-top:8px">
+        {% for k, v in system %}<div class="fact"><dt>{{ k }}</dt><dd>{{ v }}</dd></div>{% endfor %}
+      </dl>
+      <div class="panel-body"><p class="meta">Secrets live in the server's environment file and are never shown here. Change them on the server, then restart TimeTrax.</p></div>
+    </section>
   </aside>
 </div>
 {% endblock %}

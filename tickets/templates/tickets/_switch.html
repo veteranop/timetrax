@@ -1,0 +1,5 @@
+<div class="switch-row">
+  {{ f }}
+  <label for="{{ f.id_for_label }}"><span class="switch-label">{{ f.label }}</span>{% if f.help_text %}<span class="help">{{ f.help_text }}</span>{% endif %}</label>
+  {{ f.errors }}
+</div>

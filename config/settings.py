@@ -159,3 +159,11 @@ INVOICE_DAYS_UNTIL_DUE = int(os.environ.get('INVOICE_DAYS_UNTIL_DUE', '14'))
 API_ALLOWED_NETWORKS = [n for n in os.environ.get('API_ALLOWED_NETWORKS', '').split(',') if n.strip()]
 # Proxies whose X-Forwarded-For is believed (Caddy/nginx on the same box).
 TRUSTED_PROXIES = [n for n in os.environ.get('TRUSTED_PROXIES', '127.0.0.1/32,::1/128').split(',') if n.strip()]
+
+# ── Database backups ──────────────────────────────────────────────────────────
+# Every backup location must be a folder inside BACKUP_ROOT (the app can't be pointed at
+# arbitrary paths on the server). Off-box copies (rclone, Drive, OneDrive) pick files up
+# from here.
+BACKUP_ROOT = os.environ.get('BACKUP_ROOT', str(BASE_DIR / 'backups'))
+# age public key (age1...). When set, backups are encrypted and the server can't read them.
+BACKUP_AGE_RECIPIENT = os.environ.get('BACKUP_AGE_RECIPIENT', '')

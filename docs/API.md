@@ -66,7 +66,7 @@ number: `GET /api/v1/tickets/?q=H2635301`.
 ### Examples
 
 ```bash
-TT=https://10.90.0.1; KEY=...   # over the staff VPN
+TT=https://10.88.0.10; KEY=...   # TimeTrax's address on the WireGuard hub
 
 # open high-priority tickets
 curl -s -H "Authorization: Bearer $KEY" "$TT/api/v1/tickets/?status=open&priority=H"
@@ -111,17 +111,18 @@ their own tickets. Through the API (operator key) all reports cover all clients.
 
 The API should only be reachable from the staff WireGuard VPN. Two layers enforce that:
 
-1. **Reverse proxy.** `deploy/deploy_timetrax.sh` writes a Caddy rule that returns 404 for
-   `/api/*` unless the caller is in `API_NETS` (default `127.0.0.1/32 10.90.0.0/24`).
+1. **Reverse proxy.** `deploy/deploy_timetrax.sh` binds Caddy to the server's WireGuard
+   address only, and returns 404 for `/api/*` unless the caller is in `API_NETS` (the admin
+   peer address(es) you pass in, e.g. `10.88.0.2/32`).
 2. **Django.** `tickets.middleware.ApiNetworkGuard` returns 404 for `/api/` requests from
    outside `API_ALLOWED_NETWORKS`, even if the proxy rule is missing. In production
-   (`config.settings_prod`) it defaults to loopback plus `10.90.0.0/24`; in development it's
-   off unless you set it. It only believes `X-Forwarded-For` from `TRUSTED_PROXIES`
+   (`config.settings_prod`) it fails closed to loopback unless the env file names the
+   allowed peers (the deploy script does); in development it's off unless you set it. It only believes `X-Forwarded-For` from `TRUSTED_PROXIES`
    (default loopback), so a remote caller can't spoof its address with the header.
 
-On top of that, while TimeTrax is staff-only the whole site binds to the WireGuard address
-(see `docs/ROADMAP-client-portal.md`). When the client portal goes public, these two layers
-keep the API on the VPN anyway.
+On top of that, the whole site is only served on the WireGuard address (see
+[DEPLOY.md](DEPLOY.md)). If the client portal is ever made public, these two layers keep the
+API on the VPN anyway.
 
 ## Legacy endpoints (`/api/tickets/` etc.)
 

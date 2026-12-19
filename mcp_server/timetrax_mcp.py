@@ -6,7 +6,7 @@ It holds no data and no database access. Every tool is a thin, documented call t
 REST API, so the API's validation, scoping and network restriction all still apply.
 
 Configuration (environment):
-  TIMETRAX_URL        Base URL of TimeTrax, e.g. https://10.90.0.1   (required)
+  TIMETRAX_URL        Base URL of TimeTrax, e.g. https://10.88.0.10   (required)
   TIMETRAX_API_KEY    The API key (required). Never logged or returned by a tool.
   TIMETRAX_CA_BUNDLE  Optional path to a CA/cert file, for a self-signed TimeTrax cert.
   TIMETRAX_MCP_ALLOW_WRITE  "0" to expose read-only tools only (default "1").
@@ -15,7 +15,7 @@ Transports:
   stdio (default)     python timetrax_mcp.py
                       Nothing listens on the network. Recommended: run it next to the agent
                       on the operator's machine; it reaches TimeTrax over the WireGuard VPN.
-  http                python timetrax_mcp.py --http --host 10.90.0.2 --port 8765
+  http                python timetrax_mcp.py --http --host 10.88.0.2 --port 8765
                       Streamable HTTP at /mcp. Refuses to bind to a public or wildcard
                       address, and requires MCP_HTTP_TOKEN as a Bearer token on every call.
 
