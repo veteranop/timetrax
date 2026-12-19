@@ -58,7 +58,7 @@ LOGIN_REDIRECT_URL = 'tickets:list'
 LOGOUT_REDIRECT_URL = 'login'
 
 # ── Password recovery / email ────────────────────────────────────────────────
-# "Forgot password?" emails a one-time reset link (valid for 24 hours). Three
+# "Forgot password?" emails a one-time reset link (valid for 1 hour). Three
 # backends are possible, chosen by EMAIL_BACKEND / EMAIL_HOST in .env:
 #   - tickets.email_backend.GmailApiEmailBackend — Gmail API via a service account
 #     (GMAIL_SA_KEY + GMAIL_SENDER; the same Workspace sender the rest of VeteranOp
@@ -82,7 +82,15 @@ EMAIL_BACKEND = os.environ.get(
 )
 GMAIL_SA_KEY = os.environ.get("GMAIL_SA_KEY", "")
 GMAIL_SENDER = os.environ.get("GMAIL_SENDER", "")
-PASSWORD_RESET_TIMEOUT = 60 * 60 * 24  # reset links are good for 24 hours
+PASSWORD_RESET_TIMEOUT = 60 * 60  # reset links are good for 1 hour
+# Self-service reset email for superusers. Default True (today: superusers can reset
+# themselves by email like anyone else). Set to False once MFA exists so an admin
+# account cannot be reset by a mailbox alone — superusers then get the same generic
+# "if that address is registered…" page and no mail; `manage.py password_reset_link`
+# stays the break-glass path. Accepts 1/true/yes/on vs 0/false/no/off.
+ALLOW_SUPERUSER_EMAIL_RESET = os.environ.get(
+    "ALLOW_SUPERUSER_EMAIL_RESET", "1"
+).strip().lower() in ("1", "true", "yes", "on")
 
 MIDDLEWARE = [
     'tickets.middleware.ApiNetworkGuard',

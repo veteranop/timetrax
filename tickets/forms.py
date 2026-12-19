@@ -1,4 +1,5 @@
 from django import forms
+from django.conf import settings
 from django.contrib.auth import get_user_model
 from django.contrib.auth.forms import PasswordResetForm
 from django.db.models import Q
@@ -115,7 +116,19 @@ class PasswordResetRequestForm(PasswordResetForm):
         )
         # send_mail needs an address; accounts without one are silently skipped
         # (same generic response to the visitor).
-        return [u for u in users if u.has_usable_password() and u.email]
+        allow_superuser = getattr(settings, "ALLOW_SUPERUSER_EMAIL_RESET", True)
+        out = []
+        for u in users:
+            if not (u.has_usable_password() and u.email):
+                continue
+            # With ALLOW_SUPERUSER_EMAIL_RESET=False a superuser gets no self-service
+            # email (the view still shows the same generic "if that address is
+            # registered…" page, so nothing is enumerated). Break-glass stays
+            # `manage.py password_reset_link <username>`.
+            if u.is_superuser and not allow_superuser:
+                continue
+            out.append(u)
+        return out
 
 
 class BackupLocationForm(forms.ModelForm):

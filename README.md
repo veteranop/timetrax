@@ -29,7 +29,7 @@ into draft invoices, plus an n8n hook for AI-assisted ticket triage.
 - n8n integration: new tickets fire a webhook for AI triage (classification,
   priority, suggested action) — see [n8n integration](#n8n-integration) below
 - Password recovery: "Forgot password?" emails a one-time reset link (by email or
-  username, 24h, single use) plus `manage.py password_reset_link <username>` as the
+  username, 1h, single use) plus `manage.py password_reset_link <username>` as the
   admin break-glass
 - `scripts/tt` — CLI for querying/managing tickets without the web server
 - Django admin with a full activity timeline
