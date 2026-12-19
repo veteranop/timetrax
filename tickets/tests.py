@@ -853,10 +853,31 @@ class DataMigrationTests(TestCase):
     def test_new_ticket_still_triggers_webhook(self):
         from .models import Client, Item
         c = Client.objects.create(name="Clinic B")
-        with _mock.patch("tickets.signals.urllib.request.urlopen") as hook:
+        with _mock.patch.dict("os.environ", {"N8N_TICKET_WEBHOOK": "http://127.0.0.1:5678/webhook/timetrax-triage"}), \
+             _mock.patch("tickets.signals.urllib.request.urlopen") as hook:
             with self.captureOnCommitCallbacks(execute=True):
                 Item.objects.create(title="New", client=c)
         hook.assert_called_once()
+
+    def test_webhook_is_a_noop_when_n8n_ticket_webhook_empty(self):
+        from .models import Client, Item
+        c = Client.objects.create(name="Clinic C")
+        with _mock.patch.dict("os.environ", {"N8N_TICKET_WEBHOOK": ""}), \
+             _mock.patch("tickets.signals.urllib.request.urlopen") as hook:
+            with self.captureOnCommitCallbacks(execute=True):
+                Item.objects.create(title="New", client=c)
+        hook.assert_not_called()
+
+    def test_webhook_is_a_noop_when_n8n_ticket_webhook_unset(self):
+        import os
+        from .models import Client, Item
+        c = Client.objects.create(name="Clinic D")
+        env = {k: v for k, v in os.environ.items() if k != "N8N_TICKET_WEBHOOK"}
+        with _mock.patch.dict("os.environ", env, clear=True), \
+             _mock.patch("tickets.signals.urllib.request.urlopen") as hook:
+            with self.captureOnCommitCallbacks(execute=True):
+                Item.objects.create(title="New", client=c)
+        hook.assert_not_called()
 
     def test_db_counts_command(self):
         from io import StringIO
@@ -931,6 +952,54 @@ class PasswordRecoveryTests(TestCase):
         r = self._use_link(self._extract_path(mail.outbox[0].body), "tired-admin-pass-9")
         self.assertContains(r, "Password updated")
         self.assertTrue(self.client.login(username="boss", password="tired-admin-pass-9"))
+
+    def test_reset_link_expires_after_one_hour(self):
+        from datetime import timedelta
+        from django.conf import settings as dj_settings
+        from django.contrib.auth.tokens import default_token_generator
+        self.assertEqual(dj_settings.PASSWORD_RESET_TIMEOUT, 3600)
+        token = default_token_generator.make_token(self.user)
+        now = default_token_generator._now()
+        with _mock.patch.object(default_token_generator, "_now",
+                                return_value=now + timedelta(seconds=3590)):
+            self.assertTrue(default_token_generator.check_token(self.user, token))
+        with _mock.patch.object(default_token_generator, "_now",
+                                return_value=now + timedelta(seconds=3601)):
+            self.assertFalse(default_token_generator.check_token(self.user, token))
+
+    def test_email_states_one_hour_validity(self):
+        self._request_reset("op@example.com")
+        self.assertIn("valid for 1 hour", mail.outbox[0].body)
+
+    def test_superuser_reset_email_sent_by_default(self):
+        from django.conf import settings as dj_settings
+        self.assertTrue(dj_settings.ALLOW_SUPERUSER_EMAIL_RESET)
+        r = self._request_reset("boss@example.com")
+        self.assertRedirects(r, "/password-reset/done/")
+        self.assertEqual([m.to for m in mail.outbox], [["boss@example.com"]])
+
+    def test_superuser_gets_no_email_when_disabled_but_same_page(self):
+        with override_settings(ALLOW_SUPERUSER_EMAIL_RESET=False):
+            for value in ("boss@example.com", "boss"):
+                r = self._request_reset(value)
+                self.assertRedirects(r, "/password-reset/done/")
+                self.assertEqual(len(mail.outbox), 0)
+            done = self.client.get("/password-reset/done/")
+            self.assertContains(done, "If an account matches what you entered")
+            # a normal user is unaffected by the superuser switch
+            r = self._request_reset("op@example.com")
+            self.assertRedirects(r, "/password-reset/done/")
+            self.assertEqual([m.to for m in mail.outbox], [["op@example.com"]])
+
+    def test_superuser_break_glass_works_when_email_reset_disabled(self):
+        from io import StringIO
+        from django.core.management import call_command
+        with override_settings(ALLOW_SUPERUSER_EMAIL_RESET=False):
+            out = StringIO()
+            call_command("password_reset_link", "boss", stdout=out)
+            r = self._use_link(self._extract_path(out.getvalue()), "break-glass-pass-8")
+            self.assertContains(r, "Password updated")
+            self.assertTrue(self.client.login(username="boss", password="break-glass-pass-8"))
 
     def test_bad_token_shows_expired_message(self):
         from django.utils.encoding import force_bytes

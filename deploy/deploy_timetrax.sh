@@ -110,7 +110,9 @@ API_ALLOWED_NETWORKS=$(echo "$API_NETS 127.0.0.1/32" | tr ' ' ',')
 TIMETRAX_API_KEY=$APIKEY
 STRIPE_SECRET_KEY=sk_test_REPLACE_ME
 INVOICE_DAYS_UNTIL_DUE=14
-N8N_TICKET_WEBHOOK=http://127.0.0.1:5678/webhook/timetrax-triage
+# Triage runs in n8n by POLLING /api/v1/tickets/?updated_since=... — leave empty
+# to disable the post_save push webhook (empty = no-op).
+N8N_TICKET_WEBHOOK=
 BACKUP_ROOT=$BACKUP_ROOT
 # age public key (age1...) to encrypt backups; the private key never goes on this server.
 BACKUP_AGE_RECIPIENT=
@@ -122,6 +124,9 @@ EMAIL_HOST_USER=
 EMAIL_HOST_PASSWORD=
 EMAIL_USE_TLS=1
 DEFAULT_FROM_EMAIL=timetrax@veteranop.com
+# Self-service reset email for superusers (1=allowed). Set 0 once MFA exists;
+# password_reset_link remains the break-glass path.
+ALLOW_SUPERUSER_EMAIL_RESET=1
 ENV
   if [ "$USE_POSTGRES" = "1" ]; then
     cat >> $ENV_FILE <<ENV
@@ -223,7 +228,10 @@ Persistent=true
 WantedBy=timers.target
 UNIT
 systemctl daemon-reload
-systemctl enable --now timetrax
+systemctl enable timetrax
+# RESTART, not `enable --now`: on a re-deploy the unit is already active, so `--now`
+# starts nothing and gunicorn keeps serving the previous commit (code + cached templates).
+systemctl restart timetrax
 
 echo "==> Caddy: HTTPS on the WireGuard address only"
 cat > /etc/caddy/Caddyfile <<CADDY
