@@ -1,4 +1,5 @@
 import calendar
+import os
 from datetime import date, datetime, timedelta
 
 from django.conf import settings
@@ -11,8 +12,13 @@ from django.urls import reverse
 from django.utils import timezone
 
 from . import billing
-from .forms import CommentForm, TicketForm, WorkNoteForm
-from .models import Client, Comment, Invoice, Item, User, WorkNote
+import csv
+
+from django.http import StreamingHttpResponse
+
+from . import reports
+from .forms import CommentForm, SiteSettingsForm, TicketForm, WorkNoteForm
+from .models import Client, Comment, Invoice, Item, SiteSettings, User, WorkNote
 
 
 # ── Tenant boundary helpers ──────────────────────────────────────────────────
@@ -339,3 +345,80 @@ def preview_portal(request):
 def preview_approval(request):
     _require_operator(request.user)
     return render(request, "tickets/portal/approval.html", {"sample": _SAMPLE, "preview": True})
+
+
+# ── Reports ───────────────────────────────────────────────────────────────────
+
+def _report_params(request):
+    today = timezone.localdate()
+    try:
+        year = int(request.GET.get("year", today.year))
+        month = int(request.GET.get("month", today.month))
+        start, end = _period(year, month)
+    except (TypeError, ValueError):
+        raise Http404
+    client_id = request.GET.get("client") or None
+    if client_id and not request.user.is_operator:
+        client_id = None  # scope already limits clients/contractors; ignore the filter
+    return year, month, start, end, client_id
+
+
+@login_required
+def reports_view(request):
+    year, month, start, end, client_id = _report_params(request)
+    today = timezone.localdate()
+    data = reports.build(request.user, start, end, client_id)
+    return render(request, "tickets/reports.html", {
+        "r": data, "year": year, "month": month, "start": start, "end": end,
+        "client_id": client_id or "",
+        "clients": Client.objects.all() if request.user.is_operator else [],
+        "months": [(i, date(2000, i, 1).strftime("%B")) for i in range(1, 13)],
+        "years": range(today.year, today.year - 4, -1),
+    })
+
+
+class _Echo:
+    def write(self, value):
+        return value
+
+
+@login_required
+def reports_export(request):
+    """CSV streamed straight to the browser; nothing is written to disk."""
+    year, month, start, end, client_id = _report_params(request)
+    writer = csv.writer(_Echo())
+    rows = (writer.writerow(r) for r in reports.export_rows(request.user, start, end, client_id))
+    resp = StreamingHttpResponse(rows, content_type="text/csv")
+    resp["Content-Disposition"] = f'attachment; filename="timetrax-{year}-{month:02d}.csv"'
+    return resp
+
+
+# ── Settings (admin only) ─────────────────────────────────────────────────────
+
+@login_required
+def settings_view(request):
+    if not request.user.is_superuser:
+        raise Http404
+    obj = SiteSettings.load()
+    if request.method == "POST":
+        form = SiteSettingsForm(request.POST, instance=obj)
+        if form.is_valid():
+            saved = form.save(commit=False)
+            saved.updated_by = request.user
+            saved.save()
+            messages.success(request, "Settings saved.")
+            return redirect("tickets:settings")
+    else:
+        form = SiteSettingsForm(instance=obj)
+    import django
+    return render(request, "tickets/settings.html", {
+        "form": form, "obj": obj,
+        "system": [
+            ("Stripe", "Test mode" if settings.STRIPE_TEST_MODE else ("Live" if settings.STRIPE_SECRET_KEY else "Not configured")),
+            ("REST API key", "Set" if os.environ.get("TIMETRAX_API_KEY") else "Not set"),
+            ("Triage webhook", os.environ.get("N8N_TICKET_WEBHOOK", "Default (local n8n)")),
+            ("Debug mode", "On" if settings.DEBUG else "Off"),
+            ("Django", django.get_version()),
+            ("Time zone", settings.TIME_ZONE),
+        ],
+    })

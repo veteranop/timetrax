@@ -308,3 +308,39 @@ class Comment(models.Model):
 
     def __str__(self):
         return f"{self.get_source_display()} comment on {self.item}"
+
+
+class SiteSettings(models.Model):
+    """Single-row app settings, edited by the admin on /settings/."""
+
+    organization_name = models.CharField(max_length=120, default="VeteranOp")
+    support_email = models.EmailField(blank=True)
+    support_phone = models.CharField(max_length=40, blank=True)
+    invoice_days_until_due = models.PositiveSmallIntegerField(
+        default=14, help_text="Net terms on draft Stripe invoices."
+    )
+    default_priority = models.CharField(
+        max_length=1, choices=Item.Priority.choices, default=Item.Priority.MEDIUM
+    )
+    updated_at = models.DateTimeField(auto_now=True)
+    updated_by = models.ForeignKey(
+        settings.AUTH_USER_MODEL, on_delete=models.SET_NULL, null=True, blank=True, editable=False
+    )
+
+    class Meta:
+        verbose_name = "site settings"
+        verbose_name_plural = "site settings"
+
+    def __str__(self):
+        return "Site settings"
+
+    def save(self, *args, **kwargs):
+        self.pk = 1  # always one row
+        super().save(*args, **kwargs)
+
+    @classmethod
+    def load(cls):
+        obj, _ = cls.objects.get_or_create(
+            pk=1, defaults={"invoice_days_until_due": getattr(settings, "INVOICE_DAYS_UNTIL_DUE", 14)}
+        )
+        return obj

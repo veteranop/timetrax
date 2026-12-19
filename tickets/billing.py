@@ -21,7 +21,7 @@ from django.conf import settings
 from django.db import transaction
 from django.db.models import Sum
 
-from .models import Client, Invoice, WorkNote
+from .models import Client, Invoice, WorkNote, SiteSettings
 
 
 class BillingError(Exception):
@@ -193,7 +193,7 @@ def create_draft_invoice(client, period_start, period_end, user=None):
     invoice = s.Invoice.create(
         customer=customer_id,
         collection_method="send_invoice",
-        days_until_due=settings.INVOICE_DAYS_UNTIL_DUE,
+        days_until_due=SiteSettings.load().invoice_days_until_due,
         auto_advance=False,  # stay a DRAFT — operator reviews & sends
         pending_invoice_items_behavior="exclude",
         metadata={

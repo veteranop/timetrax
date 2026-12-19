@@ -13,6 +13,9 @@ urlpatterns = [
     path("billing/", views.billing_dashboard, name="billing"),
     path("billing/invoice/", views.create_invoice, name="create_invoice"),
     path("billing/sync-clients/", views.sync_clients, name="sync_clients"),
+    path("reports/", views.reports_view, name="reports"),
+    path("reports/export.csv", views.reports_export, name="reports_export"),
+    path("settings/", views.settings_view, name="settings"),
     path("preview/portal/", views.preview_portal, name="preview_portal"),
     path("preview/approval/", views.preview_approval, name="preview_approval"),
 ]

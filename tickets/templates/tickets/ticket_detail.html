@@ -83,7 +83,7 @@
         {% endfor %}
       </ol>
       {% else %}
-      <div class="empty"><p>{% if can_log_work %}Nothing logged yet. Log your first work note above.{% else %}No replies yet. Add details above and VeteranOp will respond here.{% endif %}</p></div>
+      <div class="empty"><p>{% if can_log_work %}Nothing logged yet. Log your first work note above.{% else %}No replies yet. Add details above and {{ site.organization_name }} will respond here.{% endif %}</p></div>
       {% endif %}
     </section>
   </div>
@@ -98,6 +98,7 @@
       <div class="fact"><dt>Last update</dt><dd>{{ item.updated_at|date:"M j, g:i a" }}</dd></div>
       {% if item.closed_at %}<div class="fact"><dt>Closed</dt><dd>{{ item.closed_at|date:"M j, g:i a" }}</dd></div>{% endif %}
     </dl>
+    {% if user.is_client_user and site.support_email or user.is_client_user and site.support_phone %}<div class="hours-total" style="display:block"><span class="meta">Urgent? Contact {{ site.organization_name }}</span>{% if site.support_phone %}<div><a href="tel:{{ site.support_phone }}">{{ site.support_phone }}</a></div>{% endif %}{% if site.support_email %}<div><a href="mailto:{{ site.support_email }}">{{ site.support_email }}</a></div>{% endif %}</div>{% endif %}
     {% if not user.is_client_user %}<div class="hours-total"><span class="meta">{% if item.is_billable %}Billable time{% else %}Time logged{% endif %}</span><span class="num">{{ item.total_hours|floatformat:"-2" }} h</span></div>{% endif %}
   </aside>
 </div>

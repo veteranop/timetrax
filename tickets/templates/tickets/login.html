@@ -5,18 +5,18 @@
   <section class="login-side">
     <a class="wordmark" href="#main">
       <span class="wordmark-tile"><img src="{% static 'tickets/brand/vop-mark-64.png' %}" srcset="{% static 'tickets/brand/vop-mark-128.png' %} 2x" alt="" width="26" height="26"></span>
-      <span class="wordmark-text">TimeTrax<small>by VeteranOp</small></span>
+      <span class="wordmark-text">TimeTrax<small>by {{ site.organization_name }}</small></span>
     </a>
     <div class="centerline" aria-hidden="true"></div>
     <div>
       <h2>Every request, logged and accounted for.</h2>
-      <p>Tickets, time and approvals for VeteranOp clients, in one record you can check.</p>
+      <p>Tickets, time and approvals for {{ site.organization_name }} clients, in one record you can check.</p>
     </div>
   </section>
   <main class="login-main" id="main">
     <div class="login-card">
       <h1>Sign in</h1>
-      <p class="lede">Use the account VeteranOp set up for you.</p>
+      <p class="lede">Use the account {{ site.organization_name }} set up for you.</p>
       {% if form.errors %}<div class="flash error" role="alert">That username and password don't match. Check both and try again.</div>{% endif %}
       <form method="post" class="form-grid">{% csrf_token %}
         <input type="hidden" name="next" value="{{ next }}">

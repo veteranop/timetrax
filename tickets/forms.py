@@ -1,6 +1,6 @@
 from django import forms
 
-from .models import Comment, Item, WorkNote
+from .models import Comment, Item, SiteSettings, WorkNote
 
 
 class TicketForm(forms.ModelForm):
@@ -19,6 +19,8 @@ class TicketForm(forms.ModelForm):
             # the view sets client/assignee itself, so a forged POST changes nothing.
             del self.fields["client"]
             del self.fields["assignee"]
+        if not self.is_bound and not self.instance.pk:
+            self.fields["priority"].initial = SiteSettings.load().default_priority
 
 
 class WorkNoteForm(forms.ModelForm):
@@ -47,3 +49,24 @@ class CommentForm(forms.ModelForm):
         widgets = {
             "body": forms.Textarea(attrs={"rows": 2, "placeholder": "Add a comment…"}),
         }
+
+
+class SiteSettingsForm(forms.ModelForm):
+    class Meta:
+        model = SiteSettings
+        fields = ["organization_name", "support_email", "support_phone",
+                  "invoice_days_until_due", "default_priority"]
+        labels = {
+            "organization_name": "Organization name",
+            "support_email": "Support email",
+            "support_phone": "Support phone",
+            "invoice_days_until_due": "Invoice due after (days)",
+            "default_priority": "Default priority for new tickets",
+        }
+        help_texts = {
+            "organization_name": "Shown on the sign-in page and to client users.",
+            "support_email": "Shown to client users on their requests.",
+            "support_phone": "Shown to client users on their requests.",
+            "invoice_days_until_due": "Net terms on new draft invoices in Stripe.",
+        }
+        widgets = {"invoice_days_until_due": forms.NumberInput(attrs={"min": 0, "max": 120})}

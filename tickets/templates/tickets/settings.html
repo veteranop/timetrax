@@ -1,0 +1,32 @@
+{% extends "tickets/base.html" %}
+{% block title %}Settings – TimeTrax{% endblock %}
+{% block heading %}Settings{% endblock %}
+{% block subheading %}<p class="sub">{% if obj.updated_by %}Last changed {{ obj.updated_at|date:"M j, Y, g:i a" }} by {{ obj.updated_by }}{% else %}Only administrators can see this page.{% endif %}</p>{% endblock %}
+{% block content %}
+<div class="settings-grid">
+  <form method="post" class="panel">{% csrf_token %}
+    <div class="panel-head"><h2>Organization</h2></div>
+    <div class="panel-body form-grid">
+      {{ form.non_field_errors }}
+      {% for f in form %}
+      {% if f.name == "invoice_days_until_due" %}</div><div class="panel-head" style="padding-top:4px"><h2>Tickets and billing</h2></div><div class="panel-body form-grid">{% endif %}
+      <div class="field">
+        <label for="{{ f.id_for_label }}">{{ f.label }}</label>
+        {{ f }}
+        {% if f.help_text %}<span class="help">{{ f.help_text }}</span>{% endif %}
+        {{ f.errors }}
+      </div>
+      {% endfor %}
+      <div class="form-actions"><button class="btn" type="submit">Save settings</button></div>
+    </div>
+  </form>
+
+  <aside class="panel" aria-labelledby="sys-title">
+    <div class="panel-head"><h2 id="sys-title">System</h2></div>
+    <dl class="facts" style="margin-top:8px">
+      {% for k, v in system %}<div class="fact"><dt>{{ k }}</dt><dd>{{ v }}</dd></div>{% endfor %}
+    </dl>
+    <div class="panel-body"><p class="meta">Secrets live in the server's environment file and are never shown here. Change them on the server, then restart TimeTrax.</p></div>
+  </aside>
+</div>
+{% endblock %}

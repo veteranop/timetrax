@@ -16,18 +16,25 @@
   <aside class="rail">
     <a class="wordmark" href="{% url 'tickets:list' %}">
       <span class="wordmark-tile"><img src="{% static 'tickets/brand/vop-mark-64.png' %}" srcset="{% static 'tickets/brand/vop-mark-128.png' %} 2x" alt="" width="26" height="26"></span>
-      <span class="wordmark-text">TimeTrax<small>by VeteranOp</small></span>
+      <span class="wordmark-text">TimeTrax<small>by {{ site.organization_name }}</small></span>
     </a>
     {% if user.is_authenticated %}
     <nav aria-label="Main">
       <span class="rail-group">Work</span>
       <a class="nav-link" href="{% url 'tickets:list' %}" {% if url_name == 'list' or url_name == 'detail' %}aria-current="page"{% endif %}><svg><use href="#i-list"/></svg>Tickets</a>
       {% if user.is_operator or user.client_id %}<a class="nav-link" href="{% url 'tickets:create' %}" {% if url_name == 'create' %}aria-current="page"{% endif %}><svg><use href="#i-plus"/></svg>{% if user.is_operator %}New ticket{% else %}New request{% endif %}</a>{% endif %}
+      <a class="nav-link" href="{% url 'tickets:reports' %}" {% if url_name == 'reports' %}aria-current="page"{% endif %}><svg><use href="#i-chart"/></svg>Reports</a>
       {% if user.is_operator %}
       <a class="nav-link" href="{% url 'tickets:billing' %}" {% if url_name == 'billing' %}aria-current="page"{% endif %}><svg><use href="#i-bill"/></svg>Billing</a>
       <span class="rail-group">Client portal preview</span>
       <a class="nav-link" href="{% url 'tickets:preview_portal' %}" {% if url_name == 'preview_portal' %}aria-current="page"{% endif %}><svg><use href="#i-home"/></svg>Client home</a>
       <a class="nav-link" href="{% url 'tickets:preview_approval' %}" {% if url_name == 'preview_approval' %}aria-current="page"{% endif %}><svg><use href="#i-shield"/></svg>Patch approval</a>
+      {% endif %}
+      {% if user.is_superuser %}
+      <span class="rail-group">System</span>
+      <a class="nav-link" href="{% url 'tickets:settings' %}" {% if url_name == 'settings' %}aria-current="page"{% endif %}><svg><use href="#i-sliders"/></svg>Settings</a>
+      <a class="nav-link" href="/admin/"><svg><use href="#i-gear"/></svg>Admin</a>
+      {% elif user.is_staff %}
       <span class="rail-group">System</span>
       <a class="nav-link" href="/admin/"><svg><use href="#i-gear"/></svg>Admin</a>
       {% endif %}

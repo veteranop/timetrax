@@ -351,3 +351,79 @@ class TenantIsolationTests(TestCase):
         from django.core.exceptions import ValidationError
         with self.assertRaises(ValidationError):
             self.orphan.full_clean()
+
+
+class ReportsAndSettingsTests(TestCase):
+    def setUp(self):
+        from django.utils import timezone
+        from .models import Client, Item, User, WorkNote
+        self.a = Client.objects.create(name="Clinic A", billing_mode="hourly", hourly_rate=100)
+        self.b = Client.objects.create(name="Clinic B")
+        self.admin = User.objects.create_superuser("root", "r@example.com", "pw")
+        self.op = User.objects.create_user("op", password="pw", role=User.Role.OPERATOR, is_staff=True)
+        self.ua = User.objects.create_user("ua", password="pw", role=User.Role.CLIENT, client=self.a)
+        self.ta = Item.objects.create(title="A-ticket", client=self.a, priority="H")
+        self.tb = Item.objects.create(title="B-ticket", client=self.b)
+        self.ta.close()
+        WorkNote.objects.create(item=self.ta, author=self.op, body="x", hours=2)
+        now = timezone.localdate()
+        self.q = f"?year={now.year}&month={now.month}"
+
+    def login(self, name):
+        self.client.logout(); self.client.login(username=name, password="pw")
+
+    def test_operator_report_has_all_clients_and_amounts(self):
+        self.login("op")
+        r = self.client.get("/reports/" + self.q)
+        self.assertEqual(r.status_code, 200)
+        self.assertContains(r, "Clinic A"); self.assertContains(r, "Clinic B")
+        self.assertContains(r, "$200.00")
+        self.assertEqual(r.context["r"]["opened"], 2)
+        self.assertEqual(r.context["r"]["closed"], 1)
+
+    def test_client_report_is_scoped_and_has_no_hours(self):
+        self.login("ua")
+        r = self.client.get("/reports/" + self.q + f"&client={self.b.pk}")
+        self.assertEqual(r.status_code, 200)
+        self.assertNotContains(r, "B-ticket")
+        self.assertNotContains(r, "Clinic B")
+        self.assertNotIn("hours", r.context["r"])
+        self.assertEqual(r.context["r"]["opened"], 1)
+
+    def test_csv_export_is_scoped(self):
+        self.login("ua")
+        r = self.client.get("/reports/export.csv" + self.q + f"&client={self.b.pk}")
+        body = b"".join(r.streaming_content).decode()
+        self.assertIn("A-ticket", body)
+        self.assertNotIn("B-ticket", body)
+        self.assertNotIn("hours_total", body)
+        self.login("op")
+        body = b"".join(self.client.get("/reports/export.csv" + self.q).streaming_content).decode()
+        self.assertIn("B-ticket", body); self.assertIn("hours_total", body)
+
+    def test_bad_period_is_404(self):
+        self.login("op")
+        self.assertEqual(self.client.get("/reports/?year=x&month=13").status_code, 404)
+
+    def test_settings_admin_only(self):
+        for name in ("op", "ua"):
+            self.login(name)
+            self.assertEqual(self.client.get("/settings/").status_code, 404, name)
+            self.assertEqual(self.client.post("/settings/", {"organization_name": "Hacked"}).status_code, 404)
+        from .models import SiteSettings
+        self.assertNotEqual(SiteSettings.load().organization_name, "Hacked")
+
+    def test_admin_saves_settings_and_they_take_effect(self):
+        from .models import SiteSettings
+        self.login("root")
+        self.assertEqual(self.client.get("/settings/").status_code, 200)
+        r = self.client.post("/settings/", {"organization_name": "VeteranOp, LLC", "support_email": "help@example.com",
+                                            "support_phone": "208-555-0100", "invoice_days_until_due": 30,
+                                            "default_priority": "H"})
+        self.assertEqual(r.status_code, 302)
+        s = SiteSettings.load()
+        self.assertEqual(s.invoice_days_until_due, 30)
+        self.assertEqual(s.updated_by, self.admin)
+        self.assertContains(self.client.get("/ticket/new/"), 'value="H" selected')
+        self.login("ua")
+        self.assertContains(self.client.get(f"/ticket/{self.ta.pk}/"), "208-555-0100")

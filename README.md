@@ -69,6 +69,10 @@ Every page goes through one tenant boundary, `Item.objects.for_user(user)`:
 - Clients don't see work notes, hours, billing mode, or agent/system comments.
 - Anything outside a user's scope returns **404**, so ticket ids from other clients can't
   be confirmed to exist. `TenantIsolationTests` in `tickets/tests.py` enforces this.
+- **Reports** (`/reports/`) follow the same scope: clients get their own ticket
+  numbers without hours; the CSV download is generated on request and never stored.
+- **Settings** (`/settings/`) is superuser-only: organization name, support contact shown
+  to clients, invoice net terms, default ticket priority. Secrets stay in the env file.
 - The REST API key is an integration credential with full access; keep it to trusted
   automation.
 
