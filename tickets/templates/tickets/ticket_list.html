@@ -1,43 +1,52 @@
 {% extends "tickets/base.html" %}
-{% block title %}Tickets · TimeTrax{% endblock %}
+{% block title %}Tickets – TimeTrax{% endblock %}
+{% block heading %}Tickets{% endblock %}
+{% block subheading %}<p class="sub">{% if user.is_operator %}{{ open_count }} open across {{ clients|length }} customer{{ clients|length|pluralize }}{% else %}{{ open_count }} open{% if user.client %} for {{ user.client.name }}{% endif %}{% endif %}</p>{% endblock %}
+{% block actions %}{% if user.is_operator or user.client_id %}<a class="btn" href="{% url 'tickets:create' %}"><svg><use href="#i-plus"/></svg>{% if user.is_operator %}New ticket{% else %}New request{% endif %}</a>{% endif %}{% endblock %}
 {% block content %}
-<div class="page-head">
-  <h1>Tickets <span class="muted" style="font-weight:500;font-size:15px">· {{ open_count }} open</span></h1>
-  <form method="get" class="filters">
-    <select name="status" onchange="this.form.submit()">
-      <option value="open"   {% if status == 'open' %}selected{% endif %}>Open</option>
-      <option value="closed" {% if status == 'closed' %}selected{% endif %}>Closed</option>
-      <option value="all"    {% if status == 'all' %}selected{% endif %}>All</option>
-    </select>
-    <select name="client" onchange="this.form.submit()">
+<section class="board" aria-label="Summary">
+  <div class="board-cell"><div class="board-val">{{ open_count }}</div><div class="board-label">Open tickets</div></div>
+  <div class="board-cell"><div class="board-val {% if high_open %}alert{% endif %}">{{ high_open }}</div><div class="board-label">High priority open</div></div>
+  {% if not user.is_client_user %}<div class="board-cell"><div class="board-val">{{ hours_week|floatformat:"-2" }}</div><div class="board-label">Hours logged this week</div></div>{% endif %}
+  <div class="board-cell"><div class="board-val">{{ closed_week }}</div><div class="board-label">Closed this week</div></div>
+</section>
+
+<div class="toolbar">
+  <nav class="seg" aria-label="Status filter">
+    <a href="?status=open{% if client_id %}&client={{ client_id }}{% endif %}" {% if status == 'open' %}aria-current="true"{% endif %}>Open</a>
+    <a href="?status=closed{% if client_id %}&client={{ client_id }}{% endif %}" {% if status == 'closed' %}aria-current="true"{% endif %}>Closed</a>
+    <a href="?status=all{% if client_id %}&client={{ client_id }}{% endif %}" {% if status == 'all' %}aria-current="true"{% endif %}>All</a>
+  </nav>
+  <form method="get">
+    <input type="hidden" name="status" value="{{ status }}">
+    {% if clients|length > 1 %}<label class="sr-only" for="client-filter">Customer</label><select id="client-filter" name="client" onchange="this.form.submit()">
       <option value="">All customers</option>
-      {% for c in clients %}
-        <option value="{{ c.id }}" {% if client_id == c.id|stringformat:'s' %}selected{% endif %}>{{ c.name }}</option>
-      {% endfor %}
+      {% for c in clients %}<option value="{{ c.id }}" {% if client_id == c.id|stringformat:'s' %}selected{% endif %}>{{ c.name }}</option>{% endfor %}
     </select>
+    <noscript><button class="btn btn-quiet" type="submit">Filter</button></noscript>{% endif %}
   </form>
 </div>
 
-<div class="card">
-  <table>
+<div class="panel table-wrap">
+  <table class="grid">
     <thead>
-      <tr>
-        <th>Ticket</th><th>Status</th><th>Title</th><th>Customer</th>
-        <th style="text-align:right">Hours</th><th>Updated</th>
-      </tr>
+      <tr><th scope="col">Ticket</th><th scope="col">Title</th>{% if user.is_operator %}<th scope="col" class="hide-sm">Customer</th>{% endif %}<th scope="col" class="hide-sm">Status</th>{% if not user.is_client_user %}<th scope="col" class="r">Hours</th>{% endif %}<th scope="col" class="hide-sm">Updated</th></tr>
     </thead>
     <tbody>
       {% for t in tickets %}
-      <tr class="click" onclick="location.href='{% url 'tickets:detail' t.pk %}'">
-        <td><span class="pri {{ t.priority }}">{{ t.priority }}</span> <span class="num">{{ t.ticket_number }}</span></td>
-        <td><span class="badge {{ t.status }}">{{ t.get_status_display }}</span></td>
-        <td>{{ t.title }}</td>
-        <td>{{ t.client.name }}</td>
-        <td style="text-align:right" class="num">{{ t.total_hours }}</td>
-        <td class="muted">{{ t.updated_at|date:"M j, g:i a" }}</td>
+      <tr class="row-link" onclick="if(!event.target.closest('a'))location.href='{% url 'tickets:detail' t.pk %}'">
+        <td><a class="tid" href="{% url 'tickets:detail' t.pk %}" aria-label="{{ t.get_priority_display }} priority ticket {{ t.ticket_number }}"><span class="tid-bar {{ t.priority }}"></span><span class="tid-num">{{ t.ticket_number }}</span></a></td>
+        <td class="title-cell"><a href="{% url 'tickets:detail' t.pk %}">{{ t.title }}</a>{% if user.is_operator %}<span class="sub-sm">{{ t.client.name }}</span>{% endif %}</td>
+        {% if user.is_operator %}<td class="hide-sm">{{ t.client.name }}</td>{% endif %}
+        <td class="hide-sm"><span class="status {{ t.status }}">{{ t.get_status_display }}</span></td>
+        {% if not user.is_client_user %}<td class="r num">{{ t.total_hours|floatformat:"-2" }}</td>{% endif %}
+        <td class="meta hide-sm">{{ t.updated_at|date:"M j, g:i a" }}</td>
       </tr>
       {% empty %}
-      <tr><td colspan="6" class="empty">No tickets here. Try a different filter, or <a href="{% url 'tickets:create' %}" style="color:var(--accent);font-weight:600">create one</a>.</td></tr>
+      <tr><td colspan="6" class="empty">
+        <p>No {% if status != 'all' %}{{ status }} {% endif %}tickets match this filter.</p>
+        <p><a class="btn btn-quiet" href="?status=all">Show all tickets</a> <a class="btn" href="{% url 'tickets:create' %}">New ticket</a></p>
+      </td></tr>
       {% endfor %}
     </tbody>
   </table>

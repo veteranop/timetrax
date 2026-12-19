@@ -1,0 +1,114 @@
+{% extends "tickets/base.html" %}
+{% block title %}Reports – TimeTrax{% endblock %}
+{% block heading %}Reports{% endblock %}
+{% block subheading %}<p class="sub">{{ start|date:"F Y" }}{% if user.is_client_user and user.client %} for {{ user.client.name }}{% endif %}</p>{% endblock %}
+{% block actions %}
+<form method="get" class="form-actions">
+  {% if clients %}
+  <label class="sr-only" for="r-client">Customer</label>
+  <select id="r-client" name="client" onchange="this.form.submit()" style="width:auto">
+    <option value="">All customers</option>
+    {% for c in clients %}<option value="{{ c.id }}" {% if client_id == c.id|stringformat:'s' %}selected{% endif %}>{{ c.name }}</option>{% endfor %}
+  </select>
+  {% endif %}
+  <label class="sr-only" for="r-month">Month</label>
+  <select id="r-month" name="month" onchange="this.form.submit()" style="width:auto">{% for m, label in months %}<option value="{{ m }}" {% if m == month %}selected{% endif %}>{{ label }}</option>{% endfor %}</select>
+  <label class="sr-only" for="r-year">Year</label>
+  <select id="r-year" name="year" onchange="this.form.submit()" style="width:auto">{% for y in years %}<option value="{{ y }}" {% if y == year %}selected{% endif %}>{{ y }}</option>{% endfor %}</select>
+  <noscript><button class="btn btn-quiet" type="submit">Show</button></noscript>
+</form>
+<a class="btn btn-quiet" href="{% url 'tickets:reports_export' %}?year={{ year }}&month={{ month }}{% if client_id %}&client={{ client_id }}{% endif %}"><svg><use href="#i-download"/></svg>Download CSV</a>
+{% endblock %}
+{% block content %}
+{% if user.is_client_user %}
+<section class="attention" style="margin:0 0 24px">
+  <div><h2>Your {{ start|date:"F" }} service report</h2><p>A one-page summary of what we did for you this month, ready to save or print.</p></div>
+  <a class="btn btn-lg" href="{% url 'tickets:client_report' %}?year={{ year }}&month={{ month }}">Open report</a>
+</section>
+{% elif user.is_operator %}
+<p class="no-print" style="margin:0 0 16px"><a class="btn btn-quiet" href="{% url 'tickets:client_report' %}?year={{ year }}&month={{ month }}{% if client_id %}&client={{ client_id }}{% endif %}">{% if client_id %}Client service report for this customer{% else %}Client service reports{% endif %}</a></p>
+{% endif %}
+<section class="board" aria-label="Period summary">
+  <div class="board-cell"><div class="board-val">{{ r.opened }}</div><div class="board-label">Opened this month</div></div>
+  <div class="board-cell"><div class="board-val">{{ r.closed }}</div><div class="board-label">Closed this month</div></div>
+  <div class="board-cell"><div class="board-val">{% if r.median_close_h is None %}–{% elif r.median_close_h < 1 %}&lt;1 h{% elif r.median_close_h < 48 %}{{ r.median_close_h|floatformat:"0" }} h{% else %}{% widthratio r.median_close_h 24 1 %} d{% endif %}</div><div class="board-label">Typical time to close</div></div>
+  {% if r.show_time %}
+  <div class="board-cell"><div class="board-val">{{ r.hours|floatformat:"-2" }}</div><div class="board-label">Hours logged</div></div>
+  {% else %}
+  <div class="board-cell"><div class="board-val">{{ r.open_now }}</div><div class="board-label">Open right now</div></div>
+  {% endif %}
+</section>
+
+<div class="report-grid">
+  <section class="panel" aria-labelledby="prio-title">
+    <div class="panel-head"><h2 id="prio-title">New tickets by priority</h2></div>
+    <div class="panel-body">
+      {% for label, code, n in r.by_priority %}
+      <div class="bar-row">
+        <span class="pri {{ code }}">{{ label }}</span>
+        <span class="bar-track"><span class="bar-fill {{ code }}" style="width:{% if r.opened %}{% widthratio n r.opened 100 %}{% else %}0{% endif %}%"></span></span>
+        <span class="num">{{ n }}</span>
+      </div>
+      {% endfor %}
+      {% if not r.opened %}<p class="meta" style="margin-top:8px">No tickets were opened this month.</p>{% endif %}
+    </div>
+  </section>
+  <section class="panel" aria-labelledby="now-title">
+    <div class="panel-head"><h2 id="now-title">Right now</h2></div>
+    <dl class="facts" style="margin-top:8px">
+      <div class="fact"><dt>Open tickets</dt><dd class="num">{{ r.open_now }}</dd></div>
+      <div class="fact"><dt>Closed in {{ start|date:"F" }}</dt><dd class="num">{{ r.closed }}</dd></div>
+      <div class="fact"><dt>Opened in {{ start|date:"F" }}</dt><dd class="num">{{ r.opened }}</dd></div>
+    </dl>
+  </section>
+</div>
+
+{% if r.clients %}
+<h2 class="section-title">By customer</h2>
+<div class="panel table-wrap">
+  <table class="grid">
+    <thead><tr><th scope="col">Customer</th><th scope="col" class="r">Opened</th><th scope="col" class="r">Closed</th><th scope="col" class="r">Open now</th><th scope="col" class="r">Hours</th><th scope="col" class="r">Billable</th></tr></thead>
+    <tbody>
+      {% for row in r.clients %}
+      <tr>
+        <td><a href="?year={{ year }}&month={{ month }}&client={{ row.client.id }}"><b>{{ row.client.name }}</b></a> <span class="meta">{{ row.client.get_billing_mode_display }}</span></td>
+        <td class="r num">{{ row.opened }}</td><td class="r num">{{ row.closed }}</td><td class="r num">{{ row.open_now }}</td>
+        <td class="r num">{{ row.hours|floatformat:"-2" }}</td>
+        <td class="r num">{% if row.amount is not None %}${{ row.amount }}{% else %}<span class="meta">Retainer</span>{% endif %}</td>
+      </tr>
+      {% endfor %}
+    </tbody>
+  </table>
+</div>
+{% endif %}
+
+<h2 class="section-title">Closed this month</h2>
+<div class="panel table-wrap">
+  <table class="grid">
+    <thead><tr><th scope="col">Ticket</th><th scope="col">Title</th>{% if user.is_operator %}<th scope="col" class="hide-sm">Customer</th>{% endif %}<th scope="col" class="hide-sm">Opened</th><th scope="col">Closed</th></tr></thead>
+    <tbody>
+      {% for t in r.closed_tickets %}
+      <tr>
+        <td><a class="tid" href="{% url 'tickets:detail' t.pk %}"><span class="tid-bar {{ t.priority }}"></span><span class="tid-num">{{ t.ticket_number }}</span></a></td>
+        <td class="title-cell"><a href="{% url 'tickets:detail' t.pk %}">{{ t.title }}</a></td>
+        {% if user.is_operator %}<td class="hide-sm">{{ t.client.name }}</td>{% endif %}
+        <td class="meta hide-sm">{{ t.created_at|date:"M j" }}</td>
+        <td class="meta">{{ t.closed_at|date:"M j" }}</td>
+      </tr>
+      {% empty %}
+      <tr><td colspan="5" class="empty"><p>Nothing was closed in {{ start|date:"F Y" }}.</p></td></tr>
+      {% endfor %}
+    </tbody>
+  </table>
+</div>
+<h2 class="section-title">Standard reports</h2>
+<div class="canned-grid">
+  {% for c in canned %}
+  <a class="panel canned-card" href="{% url 'tickets:canned_report' c.slug %}">
+    <h3>{{ c.title }}</h3>
+    <p>{{ c.description }}</p>
+  </a>
+  {% endfor %}
+</div>
+<p class="meta" style="margin-top:10px">Reports and CSV files are built from live data when you open them and aren't stored on the server.</p>
+{% endblock %}

@@ -1,16 +1,49 @@
 import calendar
-from datetime import date
+import os
+from datetime import date, datetime, timedelta
 
 from django.conf import settings
 from django.contrib import messages
 from django.contrib.auth.decorators import login_required
+from django.db.models import Sum
+from django.http import Http404
 from django.shortcuts import get_object_or_404, redirect, render
 from django.urls import reverse
 from django.utils import timezone
 
 from . import billing
-from .forms import CommentForm, TicketForm, WorkNoteForm
-from .models import Client, Comment, Invoice, Item, WorkNote
+import csv
+
+from django.http import StreamingHttpResponse
+
+from . import canned, reports
+from .forms import BackupLocationForm, CommentForm, SiteSettingsForm, TicketForm, WorkNoteForm
+from .models import BackupLocation, BackupRun, Client, Comment, Invoice, Item, SiteSettings, User, WorkNote
+
+
+# ── Tenant boundary helpers ──────────────────────────────────────────────────
+# Rule: anything a user may not see returns 404, never 403, so object ids from
+# other clients can't be confirmed to exist.
+
+def _operator_only(user):
+    if not user.is_operator:
+        raise Http404
+
+
+def _can_log_work(user) -> bool:
+    return user.is_operator or user.role == User.Role.CONTRACTOR
+
+
+def _scoped_item(user, pk):
+    return get_object_or_404(Item.objects.for_user(user).select_related("client", "assignee"), pk=pk)
+
+
+def _visible_comments(user, item):
+    comments = item.comments.select_related("author")
+    if user.is_client_user:
+        # Clients see the human conversation, not agent triage or system events.
+        comments = comments.filter(source=Comment.Source.HUMAN)
+    return comments
 
 
 @login_required
@@ -18,7 +51,8 @@ def ticket_list(request):
     status = request.GET.get("status", "open")   # open | closed | all
     client_id = request.GET.get("client", "")
 
-    tickets = Item.objects.select_related("client", "assignee")
+    visible = Item.objects.for_user(request.user)
+    tickets = visible.select_related("client", "assignee")
     if status == "open":
         tickets = tickets.filter(status=Item.Status.OPEN)
     elif status == "closed":
@@ -26,21 +60,44 @@ def ticket_list(request):
     if client_id:
         tickets = tickets.filter(client_id=client_id)
 
+    if request.user.is_operator:
+        clients = Client.objects.all()
+    else:
+        clients = Client.objects.filter(pk__in=visible.values("client_id"))
+
     return render(request, "tickets/ticket_list.html", {
         "tickets": tickets,
-        "clients": Client.objects.all(),
+        "clients": clients,
         "status": status,
         "client_id": client_id,
-        "open_count": Item.objects.filter(status=Item.Status.OPEN).count(),
+        "open_count": visible.filter(status=Item.Status.OPEN).count(),
+        **_week_summary(visible),
     })
+
+
+def _week_summary(visible):
+    """Numbers for the summary strip on the ticket list (week starts Monday, local time)."""
+    today = timezone.localdate()
+    week_start = timezone.make_aware(
+        datetime.combine(today - timedelta(days=today.weekday()), datetime.min.time())
+    )
+    return {
+        "high_open": visible.filter(status=Item.Status.OPEN, priority=Item.Priority.HIGH).count(),
+        "hours_week": WorkNote.objects.filter(item__in=visible, created_at__gte=week_start)
+                                      .aggregate(h=Sum("hours"))["h"] or 0,
+        "closed_week": visible.filter(status=Item.Status.CLOSED, closed_at__gte=week_start).count(),
+    }
 
 
 @login_required
 def ticket_detail(request, pk):
-    item = get_object_or_404(Item.objects.select_related("client", "assignee"), pk=pk)
+    item = _scoped_item(request.user, pk)
+    user = request.user
 
     if request.method == "POST":
         action = request.POST.get("action")
+        if action in ("add_note", "close", "reopen") and not _can_log_work(user):
+            raise Http404  # clients can comment, not log time or change status
         if action == "add_note":
             form = WorkNoteForm(request.POST)
             if form.is_valid():
@@ -65,8 +122,10 @@ def ticket_detail(request, pk):
         return redirect("tickets:detail", pk=item.pk)
 
     # Merge work notes + comments into one chronological history.
-    history = [{"kind": "work", "obj": w, "when": w.created_at} for w in item.work_notes.all()]
-    history += [{"kind": "comment", "obj": c, "when": c.created_at} for c in item.comments.all()]
+    history = []
+    if not user.is_client_user:  # work notes are internal
+        history += [{"kind": "work", "obj": w, "when": w.created_at} for w in item.work_notes.select_related("author")]
+    history += [{"kind": "comment", "obj": c, "when": c.created_at} for c in _visible_comments(user, item)]
     history.sort(key=lambda e: e["when"])
 
     return render(request, "tickets/ticket_detail.html", {
@@ -74,26 +133,35 @@ def ticket_detail(request, pk):
         "history": history,
         "work_form": WorkNoteForm(),
         "comment_form": CommentForm(),
+        "can_log_work": _can_log_work(user),
     })
 
 
 @login_required
 def ticket_create(request):
+    user = request.user
+    if not user.is_operator and not (user.is_client_user and user.client_id):
+        raise Http404  # contractors work assigned tickets; clients need a client
     if request.method == "POST":
-        form = TicketForm(request.POST)
+        form = TicketForm(request.POST, user=user)
         if form.is_valid():
             item = form.save(commit=False)
-            item.created_by = request.user
+            item.created_by = user
+            if not user.is_operator:
+                item.client_id = user.client_id
+                item.assignee = None
             item.save()
             return redirect("tickets:detail", pk=item.pk)
     else:
-        form = TicketForm()
+        form = TicketForm(user=user)
     return render(request, "tickets/ticket_form.html", {"form": form})
 
 
 @login_required
 def worknote_edit(request, pk):
-    note = get_object_or_404(WorkNote, pk=pk)
+    if not _can_log_work(request.user):
+        raise Http404
+    note = get_object_or_404(WorkNote, pk=pk, item__in=Item.objects.for_user(request.user))
     if request.method == "POST":
         if "delete" in request.POST:
             item_pk = note.item.pk
@@ -122,6 +190,7 @@ def billing_dashboard(request):
     """Monthly billing run: pick a month, see each hourly client's unbilled hours,
     create a draft Stripe invoice per client. Retainer clients aren't listed —
     they're billed as a fixed recurring charge, not per-hour."""
+    _operator_only(request.user)
     today = timezone.localdate()
     year = int(request.GET.get("year", today.year))
     month = int(request.GET.get("month", today.month))
@@ -157,6 +226,7 @@ def billing_dashboard(request):
 @login_required
 def sync_clients(request):
     """Manual re-sync: reconcile all TimeTrax clients with Stripe (POST)."""
+    _operator_only(request.user)
     if request.method != "POST":
         return redirect("tickets:billing")
     try:
@@ -178,6 +248,7 @@ def sync_clients(request):
 @login_required
 def create_invoice(request):
     """Create one draft invoice for a client + period (POST from the billing page)."""
+    _operator_only(request.user)
     if request.method != "POST":
         return redirect("tickets:billing")
 
@@ -203,7 +274,11 @@ def create_invoice(request):
 
 @login_required
 def comment_edit(request, pk):
-    comment = get_object_or_404(Comment, pk=pk)
+    # Operators edit any comment; others only their own, on tickets they can see.
+    comments = Comment.objects.filter(item__in=Item.objects.for_user(request.user))
+    if not request.user.is_operator:
+        comments = comments.filter(author=request.user, source=Comment.Source.HUMAN)
+    comment = get_object_or_404(comments, pk=pk)
     if request.method == "POST":
         if "delete" in request.POST:
             item_pk = comment.item.pk
@@ -218,3 +293,234 @@ def comment_edit(request, pk):
     return render(request, "tickets/entry_edit.html", {
         "form": form, "entry": comment, "kind": "Comment",
     })
+
+
+# ── Client portal previews (operator-only, sample data, no writes) ─────────────
+
+def _require_operator(user):
+    """Previews are for staff. Anyone else gets a 404 so the pages aren't advertised."""
+    _operator_only(user)
+
+
+_SAMPLE = {
+    "person": "Dana Whitaker",
+    "first_name": "Dana",
+    "client": "Example Family Clinic",
+    "batch": {
+        "ticket": "H2635301",
+        "requested_by": "VeteranOp",
+        "requested_on": "Dec 19",
+        "host_count": 3,
+        "window": "Tue, Dec 22, 8-11 pm",
+        "window_short": "Tuesday evening, Dec 22",
+        "restarts": "1 of 3 computers",
+        "expires": "Dec 26",
+        "hosts": [
+            {"name": "Front desk PC", "role": "Workstation", "reboot": True,
+             "changes": ["Windows security update (December)", "Microsoft Edge 131 to 132", "Adobe Acrobat Reader security fix"]},
+            {"name": "Exam room 2 PC", "role": "Workstation", "reboot": False,
+             "changes": ["Microsoft Edge 131 to 132", "Google Chrome 131 to 132"]},
+            {"name": "Office manager laptop", "role": "Workstation", "reboot": False,
+             "changes": ["Zoom security fix", "7-Zip 24.08 to 24.09"]},
+        ],
+    },
+    "requests": [
+        {"number": "M2635002", "priority": "M", "title": "Scanner at front desk not saving to shared folder", "update": "We're testing a fix tonight after close."},
+        {"number": "L2634801", "priority": "L", "title": "Set up email on the new tablet", "update": "Waiting on the tablet to arrive."},
+    ],
+    "reports": [
+        {"name": "November security summary", "summary": "14 updates installed, 0 open high-risk issues"},
+        {"name": "October security summary", "summary": "9 updates installed, 1 issue deferred at your request"},
+    ],
+}
+
+
+@login_required
+def preview_portal(request):
+    _require_operator(request.user)
+    return render(request, "tickets/portal/home.html", {"sample": _SAMPLE, "preview": True})
+
+
+@login_required
+def preview_approval(request):
+    _require_operator(request.user)
+    return render(request, "tickets/portal/approval.html", {"sample": _SAMPLE, "preview": True})
+
+
+# ── Reports ───────────────────────────────────────────────────────────────────
+
+def _report_params(request):
+    today = timezone.localdate()
+    try:
+        year = int(request.GET.get("year", today.year))
+        month = int(request.GET.get("month", today.month))
+        start, end = _period(year, month)
+    except (TypeError, ValueError):
+        raise Http404
+    client_id = request.GET.get("client") or None
+    if client_id and not request.user.is_operator:
+        client_id = None  # scope already limits clients/contractors; ignore the filter
+    return year, month, start, end, client_id
+
+
+@login_required
+def reports_view(request):
+    year, month, start, end, client_id = _report_params(request)
+    today = timezone.localdate()
+    data = reports.build(request.user, start, end, client_id)
+    return render(request, "tickets/reports.html", {
+        "canned": canned.available(request.user),
+        "r": data, "year": year, "month": month, "start": start, "end": end,
+        "client_id": client_id or "",
+        "clients": Client.objects.all() if request.user.is_operator else [],
+        "months": [(i, date(2000, i, 1).strftime("%B")) for i in range(1, 13)],
+        "years": range(today.year, today.year - 4, -1),
+    })
+
+
+class _Echo:
+    def write(self, value):
+        return value
+
+
+@login_required
+def reports_export(request):
+    """CSV streamed straight to the browser; nothing is written to disk."""
+    year, month, start, end, client_id = _report_params(request)
+    writer = csv.writer(_Echo())
+    rows = (writer.writerow(r) for r in reports.export_rows(request.user, start, end, client_id))
+    resp = StreamingHttpResponse(rows, content_type="text/csv")
+    resp["Content-Disposition"] = f'attachment; filename="timetrax-{year}-{month:02d}.csv"'
+    return resp
+
+
+@login_required
+def client_report_view(request):
+    """Monthly service report for one client. Client users always get their own client;
+    operators pick one. Saved as PDF from the browser, so nothing is stored."""
+    user = request.user
+    year, month, start, end, client_id = _report_params(request)
+    if user.is_operator:
+        client = Client.objects.filter(pk=request.GET.get("client") or 0).first()
+    elif user.is_client_user and user.client_id:
+        client = user.client
+    else:
+        raise Http404
+    today = timezone.localdate()
+    months = []
+    y, m = today.year, today.month
+    for _ in range(12):
+        months.append((y, m, date(y, m, 1)))
+        y, m = (y, m - 1) if m > 1 else (y - 1, 12)
+    data = reports.client_report(client, start, end, SiteSettings.load().client_reports_show_hours) if client else None
+    return render(request, "tickets/client_report.html", {
+        "rep": data, "client": client, "year": year, "month": month, "start": start, "end": end,
+        "months": months, "clients": Client.objects.all() if user.is_operator else [],
+        "generated": timezone.localtime(),
+    })
+
+
+@login_required
+def canned_report_view(request, slug):
+    """A fixed, database-only report. ?format=csv streams the same rows as CSV."""
+    rep = canned.get(slug, request.user)
+    if rep is None or request.user.is_client_user and not request.user.client_id:
+        raise Http404
+    try:
+        result = canned.execute(rep, request.user, request.GET)
+    except canned.ReportError as e:
+        messages.error(request, str(e))
+        return redirect("tickets:canned_report", slug=slug)
+    if request.GET.get("format") == "csv":
+        writer = csv.writer(_Echo())
+        lines = (writer.writerow(r) for r in [result["columns"], *result["rows"]])
+        resp = StreamingHttpResponse(lines, content_type="text/csv")
+        resp["Content-Disposition"] = f'attachment; filename="timetrax-{slug}-{timezone.localdate():%Y%m%d}.csv"'
+        return resp
+    return render(request, "tickets/canned_report.html", {
+        "rep": rep, "result": result, "reports_list": canned.available(request.user),
+    })
+
+
+# ── Settings (admin only) ─────────────────────────────────────────────────────
+
+@login_required
+def settings_view(request):
+    if not request.user.is_superuser:
+        raise Http404
+    from . import backup
+    obj = SiteSettings.load()
+    form = SiteSettingsForm(instance=obj)
+    loc_form = BackupLocationForm()
+
+    if request.method == "POST":
+        action = request.POST.get("action", "save")
+        if action == "save":
+            form = SiteSettingsForm(request.POST, instance=obj)
+            if form.is_valid():
+                saved = form.save(commit=False)
+                saved.updated_by = request.user
+                saved.save()
+                messages.success(request, "Settings saved.")
+                return redirect("tickets:settings")
+        elif action == "add_location":
+            loc_form = BackupLocationForm(request.POST)
+            if loc_form.is_valid():
+                loc = loc_form.save()
+                messages.success(request, f"Added backup location \u201c{loc.label}\u201d.")
+                return redirect(f"{reverse('tickets:settings')}#backups")
+        elif action in ("toggle_location", "delete_location"):
+            loc = get_object_or_404(BackupLocation, pk=request.POST.get("location"))
+            if action == "toggle_location":
+                loc.enabled = not loc.enabled
+                loc.save(update_fields=["enabled"])
+                messages.success(request, f"\u201c{loc.label}\u201d {'enabled' if loc.enabled else 'paused'}.")
+            else:
+                loc.delete()  # files already written stay on disk
+                messages.success(request, f"Removed \u201c{loc.label}\u201d. Backups already written there were kept.")
+            return redirect(f"{reverse('tickets:settings')}#backups")
+        elif action == "backup_now":
+            try:
+                runs = backup.run_backup(trigger="manual", user=request.user)
+                ok = [r for r in runs if r.status == BackupRun.Status.OK]
+                bad = [r for r in runs if r.status != BackupRun.Status.OK]
+                if ok:
+                    messages.success(request, f"Backed up to {len(ok)} location{'s' if len(ok) != 1 else ''}: {ok[0].filename}.")
+                for r in bad:
+                    messages.error(request, f"Backup to \u201c{r.location_label}\u201d failed: {r.error}")
+            except backup.BackupError as e:
+                messages.error(request, f"Backup didn't run: {e}")
+            return redirect(f"{reverse('tickets:settings')}#backups")
+        else:
+            raise Http404
+
+    import django
+    locations = []
+    for loc in BackupLocation.objects.all():
+        try:
+            where = str(backup.resolve_local(loc.path)) if loc.kind == BackupLocation.Kind.LOCAL else ""
+        except backup.BackupError:
+            where = "Invalid folder"
+        locations.append({"obj": loc, "where": where})
+    return render(request, "tickets/settings.html", {
+        "form": form, "obj": obj, "loc_form": loc_form, "locations": locations,
+        "runs": BackupRun.objects.select_related("started_by")[:10],
+        "backup_root": str(backup.backup_root()),
+        "backup_encrypted": bool(settings.BACKUP_AGE_RECIPIENT.strip()),
+        "can_backup": obj.backups_enabled and any(l["obj"].enabled for l in locations),
+        "system": [
+            ("Stripe", "Test mode" if settings.STRIPE_TEST_MODE else ("Live" if settings.STRIPE_SECRET_KEY else "Not configured")),
+            ("REST API key", "Set" if os.environ.get("TIMETRAX_API_KEY") else "Not set"),
+            ("API allowed from", ", ".join(settings.API_ALLOWED_NETWORKS) or "Anywhere (development)"),
+            ("Database", connection_engine()),
+            ("Triage webhook", os.environ.get("N8N_TICKET_WEBHOOK", "Default (local n8n)")),
+            ("Debug mode", "On" if settings.DEBUG else "Off"),
+            ("Django", django.get_version()),
+            ("Time zone", settings.TIME_ZONE),
+        ],
+    })
+
+
+def connection_engine():
+    from django.db import connection
+    return "Postgres" if connection.vendor == "postgresql" else connection.vendor.capitalize()

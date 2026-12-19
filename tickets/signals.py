@@ -26,18 +26,23 @@ from .models import Client, Item
 logger = logging.getLogger(__name__)
 
 # ── n8n AI Triage Webhook ─────────────────────────────────────────────
-
-N8N_WEBHOOK_URL = os.environ.get(
-    "N8N_TICKET_WEBHOOK",
-    "http://127.0.0.1:5678/webhook/timetrax-triage",
-)
-
+#
+# Triage runs in n8n by POLLING the REST API (GET /api/v1/tickets/?updated_since=…),
+# outbound from n8n — the app does not need to reach n8n and the hosted VPS cannot.
+# The push webhook is therefore off unless N8N_TICKET_WEBHOOK is set to a URL:
+# an empty/unset value makes the post_save hook a no-op.
 
 @receiver(post_save, sender=Item)
 def notify_n8n_triage(sender, instance, created, **kwargs):
-    """Fire a webhook to n8n when a new ticket is created, for AI triage."""
-    if not created:
-        return
+    """Fire a webhook to n8n when a new ticket is created, for AI triage.
+
+    No-op when N8N_TICKET_WEBHOOK is empty (polling mode — the default).
+    """
+    if not created or kwargs.get("raw"):
+        return  # raw = loaddata/restore: old tickets, not new ones
+    webhook_url = (os.environ.get("N8N_TICKET_WEBHOOK") or "").strip()
+    if not webhook_url:
+        return  # polling replaces the inbound webhook; nothing to call
 
     payload = {
         "ticket_id": instance.id,
@@ -56,7 +61,7 @@ def notify_n8n_triage(sender, instance, created, **kwargs):
         try:
             data = json.dumps(payload).encode()
             req = urllib.request.Request(
-                N8N_WEBHOOK_URL,
+                webhook_url,
                 data=data,
                 headers={"Content-Type": "application/json"},
                 method="POST",
@@ -77,6 +82,8 @@ def notify_n8n_triage(sender, instance, created, **kwargs):
 
 @receiver(post_save, sender=Client)
 def bond_client_to_stripe(sender, instance, created, **kwargs):
+    if kwargs.get("raw"):
+        return  # loaddata/restore: don't create Stripe customers for imported rows
     if not created or not settings.STRIPE_SECRET_KEY:
         return
 

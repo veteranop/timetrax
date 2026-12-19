@@ -1,0 +1,32 @@
+{% extends "tickets/base.html" %}
+{% block title %}{{ rep.title }} – TimeTrax{% endblock %}
+{% block heading %}{{ rep.title }}{% endblock %}
+{% block subheading %}<p class="sub">{{ rep.description }}</p>{% endblock %}
+{% block actions %}
+{% if rep.params %}
+<form method="get" class="form-actions">
+  {% for name, spec in rep.params.items %}
+  <label class="meta" for="p-{{ name }}">{{ spec.2 }}</label>
+  <input type="number" id="p-{{ name }}" name="{{ name }}" min="1" max="3650" style="width:90px" value="{% for k, v in result.params.items %}{% if k == name %}{{ v }}{% endif %}{% endfor %}">
+  {% endfor %}
+  <button class="btn btn-quiet" type="submit">Update</button>
+</form>
+{% endif %}
+<a class="btn btn-quiet" href="?{{ request.GET.urlencode }}{% if request.GET %}&{% endif %}format=csv"><svg><use href="#i-download"/></svg>Download CSV</a>
+{% endblock %}
+{% block content %}
+<a class="crumb" href="{% url 'tickets:reports' %}"><svg><use href="#i-back"/></svg>All reports</a>
+<div class="panel table-wrap">
+  <table class="grid">
+    <thead><tr>{% for c in result.columns %}<th scope="col">{{ c }}</th>{% endfor %}</tr></thead>
+    <tbody>
+      {% for row in result.rows %}
+      <tr>{% for v in row %}<td{% if forloop.first %} class="num"{% endif %}>{{ v }}</td>{% endfor %}</tr>
+      {% empty %}
+      <tr><td colspan="{{ result.columns|length }}" class="empty"><p>Nothing to report. That's usually good news.</p></td></tr>
+      {% endfor %}
+    </tbody>
+  </table>
+</div>
+<p class="meta" style="margin-top:10px">{{ result.rows|length }} row{{ result.rows|length|pluralize }}. Built from live data just now; nothing is stored.</p>
+{% endblock %}

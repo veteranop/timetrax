@@ -1,19 +1,20 @@
 {% extends "tickets/base.html" %}
-{% block title %}New ticket · TimeTrax{% endblock %}
+{% block title %}New ticket – TimeTrax{% endblock %}
+{% block heading %}{% if user.is_operator %}New ticket{% else %}New request{% endif %}{% endblock %}
+{% block subheading %}<p class="sub">The ticket number is assigned from the priority and today's date.</p>{% endblock %}
 {% block content %}
-<div style="margin-bottom:14px"><a href="{% url 'tickets:list' %}" class="muted">← All tickets</a></div>
-<h1 style="margin-bottom:16px">New ticket</h1>
-<div class="card pad" style="max-width:620px">
-  <form method="post" class="stack">{% csrf_token %}
-    <div class="field"><label>Title</label>{{ form.title }}{{ form.title.errors }}</div>
-    <div class="field"><label>Description</label>{{ form.description }}{{ form.description.errors }}</div>
-    <div class="split" style="gap:14px">
-      <div class="field" style="margin:0"><label>Customer</label>{{ form.client }}{{ form.client.errors }}</div>
-      <div class="field" style="margin:0"><label>Priority</label>{{ form.priority }}{{ form.priority.errors }}</div>
+<a class="crumb" href="{% url 'tickets:list' %}"><svg><use href="#i-back"/></svg>All tickets</a>
+<div class="panel" style="max-width:680px">
+  <form method="post" class="panel-body form-grid">{% csrf_token %}
+    {{ form.non_field_errors }}
+    <div class="field"><label for="{{ form.title.id_for_label }}">Title</label>{{ form.title }}{{ form.title.errors }}</div>
+    <div class="field"><label for="{{ form.description.id_for_label }}">Description</label>{{ form.description }}{{ form.description.errors }}</div>
+    <div class="form-2">
+      {% if form.client %}<div class="field"><label for="{{ form.client.id_for_label }}">Customer</label>{{ form.client }}{{ form.client.errors }}</div>{% endif %}
+      <div class="field"><label for="{{ form.priority.id_for_label }}">{% if user.is_operator %}Priority{% else %}How urgent is it?{% endif %}</label>{{ form.priority }}{{ form.priority.errors }}</div>
     </div>
-    <div class="field"><label>Assignee (optional)</label>{{ form.assignee }}{{ form.assignee.errors }}</div>
-    <div><button class="btn" type="submit">Create ticket</button>
-      <a href="{% url 'tickets:list' %}" class="btn subtle">Cancel</a></div>
+    {% if form.assignee %}<div class="field"><label for="{{ form.assignee.id_for_label }}">Assignee</label>{{ form.assignee }}<span class="help">Optional. Leave empty to keep it unassigned.</span>{{ form.assignee.errors }}</div>{% endif %}
+    <div class="form-actions"><button class="btn" type="submit">{% if user.is_operator %}Create ticket{% else %}Send request{% endif %}</button><a class="btn btn-quiet" href="{% url 'tickets:list' %}">Cancel</a></div>
   </form>
 </div>
 {% endblock %}

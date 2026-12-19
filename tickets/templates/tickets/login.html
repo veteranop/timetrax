@@ -1,18 +1,31 @@
-{% extends "tickets/base.html" %}
-{% block title %}Sign in · TimeTrax{% endblock %}
-{% block content %}
-<div class="card pad" style="max-width:360px;margin:60px auto">
-  <h1 style="margin-bottom:4px">Time<span style="color:var(--accent)">Trax</span></h1>
-  <p class="muted" style="margin:0 0 20px">Sign in to continue.</p>
-  {% if form.errors %}
-    <div style="background:#fdecea;color:#b3261e;padding:10px 12px;border-radius:8px;margin-bottom:14px;font-size:13px">
-      Wrong username or password.
+{% extends "tickets/base.html" %}{% load static %}
+{% block title %}Sign in – TimeTrax{% endblock %}
+{% block body %}
+<div class="login">
+  <section class="login-side">
+    <a class="wordmark" href="#main">
+      <span class="wordmark-tile"><img src="{% static 'tickets/brand/vop-mark-64.png' %}" srcset="{% static 'tickets/brand/vop-mark-128.png' %} 2x" alt="" width="26" height="26"></span>
+      <span class="wordmark-text">TimeTrax<small>by {{ site.organization_name }}</small></span>
+    </a>
+    <div class="centerline" aria-hidden="true"></div>
+    <div>
+      <h2>Every request, logged and accounted for.</h2>
+      <p>Tickets, time and approvals for {{ site.organization_name }} clients, in one record you can check.</p>
     </div>
-  {% endif %}
-  <form method="post" class="stack">{% csrf_token %}
-    <div class="field" style="margin:0"><label>Username</label>{{ form.username }}</div>
-    <div class="field" style="margin:0"><label>Password</label>{{ form.password }}</div>
-    <button class="btn" type="submit" style="width:100%">Sign in</button>
-  </form>
+  </section>
+  <main class="login-main" id="main">
+    <div class="login-card">
+      <h1>Sign in</h1>
+      <p class="lede">Use the account {{ site.organization_name }} set up for you.</p>
+      {% if form.errors %}<div class="flash error" role="alert">That username and password don't match. Check both and try again.</div>{% endif %}
+      <form method="post" class="form-grid">{% csrf_token %}
+        <input type="hidden" name="next" value="{{ next }}">
+        <div class="field"><label for="{{ form.username.id_for_label }}">Username</label>{{ form.username }}</div>
+        <div class="field"><label for="{{ form.password.id_for_label }}">Password</label>{{ form.password }}</div>
+        <button class="btn btn-lg btn-block" type="submit">Sign in</button>
+      </form>
+      <p class="alt-link"><a href="{% url 'password_reset' %}">Forgot password?</a></p>
+    </div>
+  </main>
 </div>
 {% endblock %}

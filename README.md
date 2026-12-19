@@ -14,6 +14,7 @@ into draft invoices, plus an n8n hook for AI-assisted ticket triage.
 |---|---|
 | ![Ticket list](docs/screenshots/dashboard.png) | ![Ticket detail](docs/screenshots/ticket-detail.png) |
 | ![Login](docs/screenshots/login.png) | ![Billing](docs/screenshots/billing.png) |
+| ![Client portal preview](docs/screenshots/portal-home.png) | ![Patch approval preview (phone)](docs/screenshots/portal-approval.png) |
 
 ## Features
 
@@ -27,6 +28,9 @@ into draft invoices, plus an n8n hook for AI-assisted ticket triage.
   tickets and post comments
 - n8n integration: new tickets fire a webhook for AI triage (classification,
   priority, suggested action) — see [n8n integration](#n8n-integration) below
+- Password recovery: "Forgot password?" emails a one-time reset link (by email or
+  username, 1h, single use) plus `manage.py password_reset_link <username>` as the
+  admin break-glass
 - `scripts/tt` — CLI for querying/managing tickets without the web server
 - Django admin with a full activity timeline
 
@@ -52,6 +56,39 @@ home-lab ops agent (referred to as "Hermes" in the code/docs), and the same
 Bearer-token REST API works just as well from an n8n workflow, an
 OpenClaw-style agent loop, or any other automation that can send an HTTP
 request.
+
+## Access and tenants
+
+Every page goes through one tenant boundary, `Item.objects.for_user(user)`:
+
+| Role | Sees | Can |
+|---|---|---|
+| Operator (also staff/superuser) | everything | everything, including billing and the admin |
+| Contractor | tickets assigned to them | log work, comment, close/reopen those tickets |
+| Client | their own client's tickets only | open requests, reply, edit their own replies |
+
+- Set a client user's **client** in the admin (Users → VeteranOp section). A client user
+  with no client sees nothing.
+- Clients don't see work notes, hours, billing mode, or agent/system comments.
+- Anything outside a user's scope returns **404**, so ticket ids from other clients can't
+  be confirmed to exist. `TenantIsolationTests` in `tickets/tests.py` enforces this.
+- **Reports** (`/reports/`) follow the same scope: clients get their own ticket
+  numbers without hours; the CSV download is generated on request and never stored.
+- **Client service reports** (`/reports/service/`): a one-page monthly summary written
+  for the client (requests received and resolved, typical time to resolve, what's still
+  open). Client users get their own; operators pick a customer. "Save as PDF" uses the
+  browser's print dialog, so nothing is generated or stored server-side. Hours appear
+  only if enabled in Settings.
+- **Settings** (`/settings/`) is superuser-only: organization name, support contact shown
+  to clients, invoice net terms, default ticket priority. Secrets stay in the env file.
+- The REST API key is an integration credential with full access; keep it to trusted
+  automation.
+
+## Deploying
+
+Production runs on a small VPS reachable only over the existing WireGuard VPN, with
+HTTPS from Caddy's internal CA, Postgres, and database backups managed from Settings.
+See [docs/DEPLOY.md](docs/DEPLOY.md).
 
 ## Setup
 
@@ -86,23 +123,38 @@ it in the Stripe dashboard first.
 
 ## REST API
 
-Endpoints under `/api/tickets/` accept a `Bearer <TIMETRAX_API_KEY>` header
-(see `.env.example`). Used for external automation to read tickets, create
-tickets, and post comments.
+Versioned JSON API at `/api/v1/` with Bearer-key auth, consistent list/error envelopes,
+paging and filters. Full reference: [docs/API.md](docs/API.md); machine-readable:
+[docs/openapi.json](docs/openapi.json) (also served at `/api/v1/openapi.json`). The API is
+restricted to the staff VPN by both the reverse proxy and Django (`API_ALLOWED_NETWORKS`).
+The original `/api/tickets/` endpoints still work but are deprecated.
+
+## MCP server
+
+[`mcp_server/`](mcp_server/README.md) exposes TimeTrax to AI agents as documented MCP tools
+(list/get/create/update tickets, comments, work logs, clients, canned reports). It wraps the
+REST API, runs over stdio next to the agent by default, and reaches TimeTrax only over the VPN.
+
+## Canned reports
+
+Six database-only reports (no AI): open ticket aging, stale tickets, high-priority tickets,
+hours by customer, unbilled hourly work, hours by person. Each has a page under
+`/reports/canned/<slug>/`, a CSV download, and an API endpoint.
 
 ## n8n integration
 
-Every new ticket fires a webhook (`tickets/signals.py`, `post_save` on `Item`)
-to a local n8n instance for AI-powered triage — classification, priority
-assessment, and a suggested first action, posted back as a ticket comment via
-the REST API. It's fire-and-forget: if n8n isn't running, ticket creation
-still succeeds and the failure is just logged.
+AI-powered ticket triage (classification, priority assessment, suggested first
+action) runs in n8n and posts the result back as a ticket comment via the REST
+API. Two wiring options:
 
-- Webhook target: `N8N_TICKET_WEBHOOK` env var, defaults to
-  `http://127.0.0.1:5678/webhook/timetrax-triage`
-- `scripts/setup_n8n_triage.sh` — spins up n8n via Docker Compose and installs
-  the triage workflow (webhook → AI classifier → auto-comment back on the
-  ticket). Requires Docker and `TIMETRAX_API_KEY` set in your environment.
+- **Polling (default, and what the hosted instance uses).** The n8n workflow
+  triggers on a schedule (every 3 min), calls
+  `GET /api/v1/tickets/?updated_since=<cursor>` with the Bearer key, and triages
+  tickets it has not seen yet. No inbound path to n8n is needed — traffic is
+  outbound from n8n only.
+- **Push webhook (legacy).** New tickets fire a webhook from `tickets/signals.py`
+  (`post_save` on `Item`) to `N8N_TICKET_WEBHOOK`. **Empty/unset = disabled** (the
+  default) — the hook is a no-op. Set it to a URL to re-enable the push path.
 
 ```bash
 export TIMETRAX_API_KEY=your-key-here
@@ -110,5 +162,6 @@ export TIMETRAX_API_KEY=your-key-here
 cd scripts/n8n && docker compose up -d
 ```
 
-Then set your OpenAI key in n8n's environment variables and activate the
-"TimeTrax AI Ticket Triage" workflow.
+Then set your model key in n8n's environment variables and activate the
+"TimeTrax AI Ticket Triage" workflow; point the HTTP nodes at your TimeTrax URL
+and the `TimeTrax API` header credential at `Authorization: Bearer <key>`.

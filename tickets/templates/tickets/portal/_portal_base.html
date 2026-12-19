@@ -1,0 +1,14 @@
+{% extends "tickets/base.html" %}{% load static %}
+{% block body %}
+{% if preview %}<div class="preview-banner" role="note">Preview with sample data. This is what a client approver will see once the client portal is built. Buttons are disabled.</div>{% endif %}
+<header class="portal-top">
+  <span class="wordmark" style="color:var(--ink)">
+    <img class="wordmark-mark" src="{% static 'tickets/brand/vop-mark-64.png' %}" srcset="{% static 'tickets/brand/vop-mark-128.png' %} 2x" alt="" width="32" height="32">
+    <span class="wordmark-text">VeteranOp</span>
+  </span>
+  <div class="who"><b>{{ sample.person }}</b>{{ sample.client }}</div>
+</header>
+<main class="portal" id="main">
+  {% block portal %}{% endblock %}
+</main>
+{% endblock %}

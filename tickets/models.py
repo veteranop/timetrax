@@ -18,9 +18,29 @@ class User(AbstractUser):
     role = models.CharField(
         max_length=20, choices=Role.choices, default=Role.OPERATOR
     )
+    # The tenant a client user belongs to. Required for role=client, unused otherwise.
+    client = models.ForeignKey(
+        "Client", on_delete=models.PROTECT, null=True, blank=True, related_name="users",
+        help_text="Required for client users: the only customer whose tickets they can see.",
+    )
 
     def __str__(self):
         return self.get_full_name() or self.username
+
+    def clean(self):
+        from django.core.exceptions import ValidationError
+        super().clean()
+        if self.role == self.Role.CLIENT and not self.client_id:
+            raise ValidationError({"client": "Client users must belong to a client."})
+
+    @property
+    def is_operator(self) -> bool:
+        """Sees and manages everything (staff and superusers count as operators)."""
+        return bool(self.is_superuser or self.is_staff or self.role == self.Role.OPERATOR)
+
+    @property
+    def is_client_user(self) -> bool:
+        return self.role == self.Role.CLIENT and not (self.is_superuser or self.is_staff)
 
 
 class Client(models.Model):
@@ -72,8 +92,29 @@ class Client(models.Model):
         return f"{settings.STRIPE_DASHBOARD_BASE}/subscriptions/{self.stripe_subscription_id}"
 
 
+class ItemQuerySet(models.QuerySet):
+    def for_user(self, user):
+        """The tenant boundary. Every UI query for tickets goes through here.
+
+        Operators see everything; contractors see tickets assigned to them; client users
+        see only their own client's tickets. Anyone else (or a client user with no client)
+        sees nothing.
+        """
+        if not getattr(user, "is_authenticated", False):
+            return self.none()
+        if user.is_operator:
+            return self
+        if user.role == User.Role.CONTRACTOR:
+            return self.filter(assignee=user)
+        if user.role == User.Role.CLIENT and user.client_id:
+            return self.filter(client_id=user.client_id)
+        return self.none()
+
+
 class Item(models.Model):
     """Unified ticket = task. Stays open/closed only; can live a long time."""
+
+    objects = ItemQuerySet.as_manager()
 
     class Status(models.TextChoices):
         OPEN = "open", "Open"
@@ -257,7 +298,10 @@ class Comment(models.Model):
         settings.AUTH_USER_MODEL, on_delete=models.SET_NULL, null=True, blank=True
     )
     source = models.CharField(
-        max_length=10, choices=Source.choices, default=Source.HUMAN
+        # 32, not 10: the live data carries historical source tags longer than 10 chars
+        # (inbox-monitor, cyber-officer, infidel-manager…). Widened in 0010 so the
+        # SQLite→Postgres import keeps the provenance instead of truncating it.
+        max_length=32, choices=Source.choices, default=Source.HUMAN
     )
     body = models.TextField()
     created_at = models.DateTimeField(auto_now_add=True)
@@ -267,3 +311,94 @@ class Comment(models.Model):
 
     def __str__(self):
         return f"{self.get_source_display()} comment on {self.item}"
+
+
+class SiteSettings(models.Model):
+    """Single-row app settings, edited by the admin on /settings/."""
+
+    organization_name = models.CharField(max_length=120, default="VeteranOp")
+    support_email = models.EmailField(blank=True)
+    support_phone = models.CharField(max_length=40, blank=True)
+    invoice_days_until_due = models.PositiveSmallIntegerField(
+        default=14, help_text="Net terms on draft Stripe invoices."
+    )
+    default_priority = models.CharField(
+        max_length=1, choices=Item.Priority.choices, default=Item.Priority.MEDIUM
+    )
+    backups_enabled = models.BooleanField(
+        default=False, help_text="Allow database backups from this page and the nightly job."
+    )
+    backup_keep = models.PositiveSmallIntegerField(
+        default=14, help_text="How many backups to keep in each location; older ones are deleted."
+    )
+    client_reports_show_hours = models.BooleanField(
+        default=False, help_text="Include hours worked on monthly service reports clients can see."
+    )
+    updated_at = models.DateTimeField(auto_now=True)
+    updated_by = models.ForeignKey(
+        settings.AUTH_USER_MODEL, on_delete=models.SET_NULL, null=True, blank=True, editable=False
+    )
+
+    class Meta:
+        verbose_name = "site settings"
+        verbose_name_plural = "site settings"
+
+    def __str__(self):
+        return "Site settings"
+
+    def save(self, *args, **kwargs):
+        self.pk = 1  # always one row
+        super().save(*args, **kwargs)
+
+    @classmethod
+    def load(cls):
+        obj, _ = cls.objects.get_or_create(
+            pk=1, defaults={"invoice_days_until_due": getattr(settings, "INVOICE_DAYS_UNTIL_DUE", 14)}
+        )
+        return obj
+
+
+class BackupLocation(models.Model):
+    """Where database backups are written. Only server folders exist today; cloud kinds are
+    reserved so Google Drive / OneDrive can be added later without changing the UI."""
+
+    class Kind(models.TextChoices):
+        LOCAL = "local", "Folder on the server"
+        GDRIVE = "gdrive", "Google Drive"
+        ONEDRIVE = "onedrive", "OneDrive"
+
+    kind = models.CharField(max_length=20, choices=Kind.choices, default=Kind.LOCAL)
+    label = models.CharField(max_length=80)
+    path = models.CharField(max_length=255, blank=True,
+                            help_text="For server folders: a folder name inside the backup root.")
+    enabled = models.BooleanField(default=True)
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        ordering = ["created_at"]
+
+    def __str__(self):
+        return self.label
+
+
+class BackupRun(models.Model):
+    """One backup attempt to one location: the audit trail shown in Settings."""
+
+    class Status(models.TextChoices):
+        OK = "ok", "Succeeded"
+        FAILED = "failed", "Failed"
+
+    location = models.ForeignKey(BackupLocation, on_delete=models.SET_NULL, null=True, related_name="runs")
+    location_label = models.CharField(max_length=80)
+    trigger = models.CharField(max_length=20)  # "manual" or "scheduled"
+    started_by = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.SET_NULL, null=True, blank=True)
+    status = models.CharField(max_length=10, choices=Status.choices)
+    filename = models.CharField(max_length=255, blank=True)
+    size_bytes = models.BigIntegerField(default=0)
+    encrypted = models.BooleanField(default=False)
+    error = models.TextField(blank=True)
+    started_at = models.DateTimeField(auto_now_add=True)
+    finished_at = models.DateTimeField(null=True, blank=True)
+
+    class Meta:
+        ordering = ["-started_at"]

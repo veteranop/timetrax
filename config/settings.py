@@ -57,7 +57,43 @@ LOGIN_URL = 'login'
 LOGIN_REDIRECT_URL = 'tickets:list'
 LOGOUT_REDIRECT_URL = 'login'
 
+# ── Password recovery / email ────────────────────────────────────────────────
+# "Forgot password?" emails a one-time reset link (valid for 1 hour). Three
+# backends are possible, chosen by EMAIL_BACKEND / EMAIL_HOST in .env:
+#   - tickets.email_backend.GmailApiEmailBackend — Gmail API via a service account
+#     (GMAIL_SA_KEY + GMAIL_SENDER; the same Workspace sender the rest of VeteranOp
+#     uses). This is what the production VPS runs.
+#   - django.core.mail.backends.smtp.EmailBackend — when EMAIL_HOST is set.
+#   - console backend (default) — links print to the journal; dev / no mail account.
+EMAIL_HOST = os.environ.get("EMAIL_HOST", "")
+EMAIL_PORT = int(os.environ.get("EMAIL_PORT", "587"))
+EMAIL_HOST_USER = os.environ.get("EMAIL_HOST_USER", "")
+EMAIL_HOST_PASSWORD = os.environ.get("EMAIL_HOST_PASSWORD", "")
+EMAIL_USE_TLS = os.environ.get("EMAIL_USE_TLS", "1") == "1"
+EMAIL_USE_SSL = os.environ.get("EMAIL_USE_SSL", "0") == "1" and not EMAIL_USE_TLS
+EMAIL_TIMEOUT = 15
+DEFAULT_FROM_EMAIL = os.environ.get("DEFAULT_FROM_EMAIL", "TimeTrax <timetrax@veteranop.com>")
+SERVER_EMAIL = DEFAULT_FROM_EMAIL
+EMAIL_BACKEND = os.environ.get(
+    "EMAIL_BACKEND",
+    "django.core.mail.backends.smtp.EmailBackend"
+    if EMAIL_HOST
+    else "django.core.mail.backends.console.EmailBackend",
+)
+GMAIL_SA_KEY = os.environ.get("GMAIL_SA_KEY", "")
+GMAIL_SENDER = os.environ.get("GMAIL_SENDER", "")
+PASSWORD_RESET_TIMEOUT = 60 * 60  # reset links are good for 1 hour
+# Self-service reset email for superusers. Default True (today: superusers can reset
+# themselves by email like anyone else). Set to False once MFA exists so an admin
+# account cannot be reset by a mailbox alone — superusers then get the same generic
+# "if that address is registered…" page and no mail; `manage.py password_reset_link`
+# stays the break-glass path. Accepts 1/true/yes/on vs 0/false/no/off.
+ALLOW_SUPERUSER_EMAIL_RESET = os.environ.get(
+    "ALLOW_SUPERUSER_EMAIL_RESET", "1"
+).strip().lower() in ("1", "true", "yes", "on")
+
 MIDDLEWARE = [
+    'tickets.middleware.ApiNetworkGuard',
     'django.middleware.security.SecurityMiddleware',
     'django.contrib.sessions.middleware.SessionMiddleware',
     'django.middleware.common.CommonMiddleware',
@@ -79,6 +115,7 @@ TEMPLATES = [
                 'django.template.context_processors.request',
                 'django.contrib.auth.context_processors.auth',
                 'django.contrib.messages.context_processors.messages',
+                'tickets.context_processors.site',
             ],
         },
     },
@@ -149,3 +186,19 @@ STRIPE_DASHBOARD_BASE = (
 
 # How many days a client has to pay a sent invoice.
 INVOICE_DAYS_UNTIL_DUE = int(os.environ.get('INVOICE_DAYS_UNTIL_DUE', '14'))
+
+
+# ── REST API network restriction ─────────────────────────────────────────────
+# Comma-separated CIDRs allowed to reach /api/. Empty = no restriction (development).
+# Production (settings_prod) defaults to loopback + the staff WireGuard subnet.
+API_ALLOWED_NETWORKS = [n for n in os.environ.get('API_ALLOWED_NETWORKS', '').split(',') if n.strip()]
+# Proxies whose X-Forwarded-For is believed (Caddy/nginx on the same box).
+TRUSTED_PROXIES = [n for n in os.environ.get('TRUSTED_PROXIES', '127.0.0.1/32,::1/128').split(',') if n.strip()]
+
+# ── Database backups ──────────────────────────────────────────────────────────
+# Every backup location must be a folder inside BACKUP_ROOT (the app can't be pointed at
+# arbitrary paths on the server). Off-box copies (rclone, Drive, OneDrive) pick files up
+# from here.
+BACKUP_ROOT = os.environ.get('BACKUP_ROOT', str(BASE_DIR / 'backups'))
+# age public key (age1...). When set, backups are encrypted and the server can't read them.
+BACKUP_AGE_RECIPIENT = os.environ.get('BACKUP_AGE_RECIPIENT', '')
