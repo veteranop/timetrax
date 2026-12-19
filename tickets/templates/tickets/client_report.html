@@ -1,0 +1,104 @@
+{% extends "tickets/base.html" %}{% load static %}
+{% block title %}{% if client %}{{ client.name }} service report, {{ start|date:"F Y" }}{% else %}Service reports{% endif %} – TimeTrax{% endblock %}
+{% block heading %}Service report{% endblock %}
+{% block subheading %}<p class="sub">{% if client %}{{ client.name }}, {{ start|date:"F Y" }}{% else %}Pick a customer to see their monthly report{% endif %}</p>{% endblock %}
+{% block actions %}
+<form method="get" class="form-actions">
+  {% if clients %}
+  <label class="sr-only" for="cr-client">Customer</label>
+  <select id="cr-client" name="client" onchange="this.form.submit()" style="width:auto">
+    <option value="">Choose a customer</option>
+    {% for c in clients %}<option value="{{ c.id }}" {% if client.id == c.id %}selected{% endif %}>{{ c.name }}</option>{% endfor %}
+  </select>
+  {% endif %}
+  <label class="sr-only" for="cr-period">Month</label>
+  <select id="cr-period" onchange="var v=this.value.split('-');this.form.year.value=v[0];this.form.month.value=v[1];this.form.submit()" style="width:auto">
+    {% for y, m, d in months %}<option value="{{ y }}-{{ m }}" {% if y == year and m == month %}selected{% endif %}>{{ d|date:"F Y" }}</option>{% endfor %}
+  </select>
+  <input type="hidden" name="year" value="{{ year }}"><input type="hidden" name="month" value="{{ month }}">
+</form>
+{% if rep %}<button class="btn" type="button" onclick="window.print()"><svg><use href="#i-download"/></svg>Save as PDF</button>{% endif %}
+{% endblock %}
+{% block content %}
+{% if not rep %}
+<div class="panel"><div class="empty"><p>Choose a customer above to build their report for {{ start|date:"F Y" }}.</p></div></div>
+{% else %}
+<article class="sheet" aria-label="Service report">
+  <header class="sheet-head">
+    <div class="sheet-brand">
+      <img src="{% static 'tickets/brand/vop-mark-128.png' %}" alt="" width="44" height="44">
+      <div><b>{{ site.organization_name }}</b><span>Monthly service report</span></div>
+    </div>
+    <div class="sheet-for">
+      <b>{{ rep.client.name }}</b>
+      <span>{{ start|date:"F j" }} to {{ end|date:"F j, Y" }}</span>
+    </div>
+  </header>
+
+  <p class="sheet-lede">
+    {% if rep.opened == 0 and rep.resolved == 0 %}
+      No new requests came in during {{ start|date:"F" }}, and nothing needed resolving.
+    {% else %}
+      In {{ start|date:"F" }} you sent us {{ rep.opened }} request{{ rep.opened|pluralize }} and we resolved {{ rep.resolved }}{% if rep.high_resolved %}, including {{ rep.high_resolved }} high-priority issue{{ rep.high_resolved|pluralize }}{% endif %}.
+      {% if rep.median_resolve_h is not None %}A typical request was resolved in {% if rep.median_resolve_h < 1 %}under an hour{% elif rep.median_resolve_h < 48 %}{{ rep.median_resolve_h|floatformat:"0" }} hour{{ rep.median_resolve_h|floatformat:"0"|pluralize }}{% else %}{% widthratio rep.median_resolve_h 24 1 %} days{% endif %}.{% endif %}
+      {% if rep.open_now %}{{ rep.open_now }} request{{ rep.open_now|pluralize:" is,s are" }} still in progress.{% else %}Nothing is waiting on us right now.{% endif %}
+    {% endif %}
+  </p>
+
+  <section class="sheet-stats" aria-label="Summary">
+    <div><span class="v">{{ rep.opened }}</span><span class="k">Requests received</span></div>
+    <div><span class="v">{{ rep.resolved }}</span><span class="k">Resolved</span></div>
+    <div><span class="v">{% if rep.median_resolve_h is None %}–{% elif rep.median_resolve_h < 1 %}&lt;1 h{% elif rep.median_resolve_h < 48 %}{{ rep.median_resolve_h|floatformat:"0" }} h{% else %}{% widthratio rep.median_resolve_h 24 1 %} d{% endif %}</span><span class="k">Typical time to resolve</span></div>
+    <div><span class="v">{{ rep.open_now }}</span><span class="k">Still in progress</span></div>
+    {% if rep.show_hours %}<div><span class="v">{{ rep.hours|floatformat:"-2" }}</span><span class="k">Hours worked</span></div>{% endif %}
+  </section>
+
+  <section class="sheet-section">
+    <h2>Resolved in {{ start|date:"F" }}</h2>
+    {% if rep.resolved_tickets %}
+    <table class="grid">
+      <thead><tr><th scope="col">Resolved</th><th scope="col">Request</th><th scope="col">Priority</th>{% if rep.show_hours %}<th scope="col" class="r">Hours</th>{% endif %}</tr></thead>
+      <tbody>
+        {% for t in rep.resolved_tickets %}
+        <tr>
+          <td class="meta nowrap">{{ t.closed_at|date:"M j" }}</td>
+          <td><span class="tid"><span class="tid-bar {{ t.priority }}"></span><span class="tid-num">{{ t.ticket_number }}</span></span> <span class="sheet-title">{{ t.title }}</span></td>
+          <td><span class="pri {{ t.priority }}">{{ t.get_priority_display }}</span></td>
+          {% if rep.show_hours %}<td class="r num">{{ t.total_hours|floatformat:"-2" }}</td>{% endif %}
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+    {% else %}<p class="meta">Nothing was resolved this month.</p>{% endif %}
+  </section>
+
+  <section class="sheet-section">
+    <h2>Still in progress</h2>
+    {% if rep.open_tickets %}
+    <ul class="list">
+      {% for t in rep.open_tickets %}
+      <li>
+        <span class="tid"><span class="tid-bar {{ t.priority }}"></span><span class="tid-num">{{ t.ticket_number }}</span></span>
+        <div><div class="what">{{ t.title }}</div><div class="when">Opened {{ t.created_at|date:"M j" }}</div></div>
+        <span class="pri {{ t.priority }}">{{ t.get_priority_display }}</span>
+      </li>
+      {% endfor %}
+    </ul>
+    {% else %}<p class="meta">Nothing open. Every request is resolved.</p>{% endif %}
+  </section>
+
+  <section class="sheet-section">
+    <h2>New requests by priority</h2>
+    {% for label, code, n in rep.by_priority %}
+    <div class="bar-row"><span class="pri {{ code }}">{{ label }}</span><span class="bar-track"><span class="bar-fill {{ code }}" style="width:{% if rep.opened %}{% widthratio n rep.opened 100 %}{% else %}0{% endif %}%"></span></span><span class="num">{{ n }}</span></div>
+    {% endfor %}
+  </section>
+
+  <footer class="sheet-foot">
+    <span>Prepared {{ generated|date:"F j, Y" }} by {{ site.organization_name }}.</span>
+    {% if site.support_phone or site.support_email %}<span>Questions: {% if site.support_phone %}{{ site.support_phone }}{% endif %}{% if site.support_phone and site.support_email %}, {% endif %}{% if site.support_email %}{{ site.support_email }}{% endif %}</span>{% endif %}
+  </footer>
+</article>
+<p class="meta no-print" style="margin-top:12px">"Save as PDF" opens your browser's print window; choose Save as PDF there. Reports are built from live data and aren't stored.</p>
+{% endif %}
+{% endblock %}

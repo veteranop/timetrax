@@ -71,6 +71,11 @@ Every page goes through one tenant boundary, `Item.objects.for_user(user)`:
   be confirmed to exist. `TenantIsolationTests` in `tickets/tests.py` enforces this.
 - **Reports** (`/reports/`) follow the same scope: clients get their own ticket
   numbers without hours; the CSV download is generated on request and never stored.
+- **Client service reports** (`/reports/service/`): a one-page monthly summary written
+  for the client (requests received and resolved, typical time to resolve, what's still
+  open). Client users get their own; operators pick a customer. "Save as PDF" uses the
+  browser's print dialog, so nothing is generated or stored server-side. Hours appear
+  only if enabled in Settings.
 - **Settings** (`/settings/`) is superuser-only: organization name, support contact shown
   to clients, invoice net terms, default ticket priority. Secrets stay in the env file.
 - The REST API key is an integration credential with full access; keep it to trusted

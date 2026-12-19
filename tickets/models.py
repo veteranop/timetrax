@@ -322,6 +322,9 @@ class SiteSettings(models.Model):
     default_priority = models.CharField(
         max_length=1, choices=Item.Priority.choices, default=Item.Priority.MEDIUM
     )
+    client_reports_show_hours = models.BooleanField(
+        default=False, help_text="Include hours worked on monthly service reports clients can see."
+    )
     updated_at = models.DateTimeField(auto_now=True)
     updated_by = models.ForeignKey(
         settings.AUTH_USER_MODEL, on_delete=models.SET_NULL, null=True, blank=True, editable=False

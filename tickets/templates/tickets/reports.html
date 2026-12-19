@@ -20,6 +20,14 @@
 <a class="btn btn-quiet" href="{% url 'tickets:reports_export' %}?year={{ year }}&month={{ month }}{% if client_id %}&client={{ client_id }}{% endif %}"><svg><use href="#i-download"/></svg>Download CSV</a>
 {% endblock %}
 {% block content %}
+{% if user.is_client_user %}
+<section class="attention" style="margin:0 0 24px">
+  <div><h2>Your {{ start|date:"F" }} service report</h2><p>A one-page summary of what we did for you this month, ready to save or print.</p></div>
+  <a class="btn btn-lg" href="{% url 'tickets:client_report' %}?year={{ year }}&month={{ month }}">Open report</a>
+</section>
+{% elif user.is_operator %}
+<p class="no-print" style="margin:0 0 16px"><a class="btn btn-quiet" href="{% url 'tickets:client_report' %}?year={{ year }}&month={{ month }}{% if client_id %}&client={{ client_id }}{% endif %}">{% if client_id %}Client service report for this customer{% else %}Client service reports{% endif %}</a></p>
+{% endif %}
 <section class="board" aria-label="Period summary">
   <div class="board-cell"><div class="board-val">{{ r.opened }}</div><div class="board-label">Opened this month</div></div>
   <div class="board-cell"><div class="board-val">{{ r.closed }}</div><div class="board-label">Closed this month</div></div>

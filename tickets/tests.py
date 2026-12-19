@@ -427,3 +427,64 @@ class ReportsAndSettingsTests(TestCase):
         self.assertContains(self.client.get("/ticket/new/"), 'value="H" selected')
         self.login("ua")
         self.assertContains(self.client.get(f"/ticket/{self.ta.pk}/"), "208-555-0100")
+
+
+class ClientServiceReportTests(TestCase):
+    def setUp(self):
+        from django.utils import timezone
+        from .models import Client, Comment, Item, User, WorkNote
+        self.a = Client.objects.create(name="Clinic A")
+        self.b = Client.objects.create(name="Clinic B")
+        self.op = User.objects.create_user("op", password="pw", role=User.Role.OPERATOR)
+        self.ua = User.objects.create_user("ua", password="pw", role=User.Role.CLIENT, client=self.a)
+        self.con = User.objects.create_user("con", password="pw", role=User.Role.CONTRACTOR)
+        self.done = Item.objects.create(title="A fixed printer", client=self.a, priority="H")
+        self.done.close()
+        WorkNote.objects.create(item=self.done, author=self.op, body="SECRET internal note", hours=3)
+        Comment.objects.create(item=self.done, source=Comment.Source.HERMES, body="SECRET triage")
+        Item.objects.create(title="A open scanner", client=self.a)
+        Item.objects.create(title="B private thing", client=self.b)
+        now = timezone.localdate()
+        self.q = f"?year={now.year}&month={now.month}"
+
+    def login(self, name):
+        self.client.logout(); self.client.login(username=name, password="pw")
+
+    def test_client_gets_own_report_only(self):
+        self.login("ua")
+        r = self.client.get("/reports/service/" + self.q + f"&client={self.b.pk}")
+        self.assertEqual(r.status_code, 200)
+        self.assertContains(r, "A fixed printer")
+        self.assertContains(r, "A open scanner")
+        self.assertNotContains(r, "B private thing")
+        self.assertNotContains(r, "SECRET")
+        self.assertNotContains(r, "Hours worked")
+        self.assertEqual(r.context["rep"]["resolved"], 1)
+        self.assertEqual(r.context["rep"]["high_resolved"], 1)
+
+    def test_hours_only_when_enabled(self):
+        from .models import SiteSettings
+        s = SiteSettings.load(); s.client_reports_show_hours = True; s.save()
+        self.login("ua")
+        r = self.client.get("/reports/service/" + self.q)
+        self.assertContains(r, "Hours worked")
+        self.assertEqual(r.context["rep"]["hours"], 3)
+
+    def test_operator_picks_client(self):
+        self.login("op")
+        r = self.client.get("/reports/service/" + self.q)
+        self.assertIsNone(r.context["rep"])
+        r = self.client.get("/reports/service/" + self.q + f"&client={self.b.pk}")
+        self.assertContains(r, "B private thing")
+        self.assertNotContains(r, "A fixed printer")
+
+    def test_contractor_and_orphan_blocked(self):
+        from .models import User
+        User.objects.create_user("orphan", password="pw", role=User.Role.CLIENT)
+        for name in ("con", "orphan"):
+            self.login(name)
+            self.assertEqual(self.client.get("/reports/service/" + self.q).status_code, 404, name)
+
+    def test_reports_page_links_client_to_their_report(self):
+        self.login("ua")
+        self.assertContains(self.client.get("/reports/" + self.q), "/reports/service/")

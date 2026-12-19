@@ -55,18 +55,20 @@ class SiteSettingsForm(forms.ModelForm):
     class Meta:
         model = SiteSettings
         fields = ["organization_name", "support_email", "support_phone",
-                  "invoice_days_until_due", "default_priority"]
+                  "invoice_days_until_due", "default_priority", "client_reports_show_hours"]
         labels = {
             "organization_name": "Organization name",
             "support_email": "Support email",
             "support_phone": "Support phone",
             "invoice_days_until_due": "Invoice due after (days)",
             "default_priority": "Default priority for new tickets",
+            "client_reports_show_hours": "Show hours on client service reports",
         }
         help_texts = {
             "organization_name": "Shown on the sign-in page and to client users.",
             "support_email": "Shown to client users on their requests.",
             "support_phone": "Shown to client users on their requests.",
             "invoice_days_until_due": "Net terms on new draft invoices in Stripe.",
+            "client_reports_show_hours": "Off by default. Turn on if clients should see time spent per request.",
         }
         widgets = {"invoice_days_until_due": forms.NumberInput(attrs={"min": 0, "max": 120})}

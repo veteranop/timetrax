@@ -393,6 +393,32 @@ def reports_export(request):
     return resp
 
 
+@login_required
+def client_report_view(request):
+    """Monthly service report for one client. Client users always get their own client;
+    operators pick one. Saved as PDF from the browser, so nothing is stored."""
+    user = request.user
+    year, month, start, end, client_id = _report_params(request)
+    if user.is_operator:
+        client = Client.objects.filter(pk=request.GET.get("client") or 0).first()
+    elif user.is_client_user and user.client_id:
+        client = user.client
+    else:
+        raise Http404
+    today = timezone.localdate()
+    months = []
+    y, m = today.year, today.month
+    for _ in range(12):
+        months.append((y, m, date(y, m, 1)))
+        y, m = (y, m - 1) if m > 1 else (y - 1, 12)
+    data = reports.client_report(client, start, end, SiteSettings.load().client_reports_show_hours) if client else None
+    return render(request, "tickets/client_report.html", {
+        "rep": data, "client": client, "year": year, "month": month, "start": start, "end": end,
+        "months": months, "clients": Client.objects.all() if user.is_operator else [],
+        "generated": timezone.localtime(),
+    })
+
+
 # ── Settings (admin only) ─────────────────────────────────────────────────────
 
 @login_required
