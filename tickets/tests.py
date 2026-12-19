@@ -963,3 +963,30 @@ class PasswordRecoveryTests(TestCase):
         User.objects.filter(pk=self.user.pk).update(is_active=False)
         with self.assertRaises(CommandError):
             call_command("password_reset_link", "op", stdout=StringIO())
+
+
+class GmailEmailBackendTests(TestCase):
+    """The Gmail API backend sends each EmailMessage as a raw base64 Gmail payload."""
+
+    def test_backend_posts_raw_message_to_gmail(self):
+        import base64
+        import json as _json
+        from django.core.mail import EmailMessage
+        from .email_backend import GmailApiEmailBackend
+
+        b = GmailApiEmailBackend()
+        b._token = "TOKEN123"
+        msg = EmailMessage("Reset your TimeTrax password", "body text",
+                           "TimeTrax <mark@veteranop.com>", ["op@example.com"])
+        with _mock.patch("tickets.email_backend.urllib.request.urlopen") as up:
+            up.return_value.read.return_value = b"{}"
+            n = b.send_messages([msg])
+        self.assertEqual(n, 1)
+        req = up.call_args[0][0]
+        self.assertEqual(req.full_url,
+                         "https://gmail.googleapis.com/gmail/v1/users/me/messages/send")
+        self.assertEqual(req.get_header("Authorization"), "Bearer TOKEN123")
+        payload = _json.loads(req.data.decode())
+        decoded = base64.urlsafe_b64decode(payload["raw"].encode()).decode(errors="replace")
+        self.assertIn("To: op@example.com", decoded)
+        self.assertIn("Reset your TimeTrax password", decoded)

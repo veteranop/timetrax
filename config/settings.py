@@ -58,10 +58,13 @@ LOGIN_REDIRECT_URL = 'tickets:list'
 LOGOUT_REDIRECT_URL = 'login'
 
 # ── Password recovery / email ────────────────────────────────────────────────
-# "Forgot password?" emails a one-time reset link (valid for 24 hours). Mail goes
-# out over SMTP when EMAIL_HOST is set in .env; with no EMAIL_HOST the console
-# backend is used instead, so links land in the server log/journal (fine for dev,
-# and the reset flow still works before an SMTP account exists).
+# "Forgot password?" emails a one-time reset link (valid for 24 hours). Three
+# backends are possible, chosen by EMAIL_BACKEND / EMAIL_HOST in .env:
+#   - tickets.email_backend.GmailApiEmailBackend — Gmail API via a service account
+#     (GMAIL_SA_KEY + GMAIL_SENDER; the same Workspace sender the rest of VeteranOp
+#     uses). This is what the production VPS runs.
+#   - django.core.mail.backends.smtp.EmailBackend — when EMAIL_HOST is set.
+#   - console backend (default) — links print to the journal; dev / no mail account.
 EMAIL_HOST = os.environ.get("EMAIL_HOST", "")
 EMAIL_PORT = int(os.environ.get("EMAIL_PORT", "587"))
 EMAIL_HOST_USER = os.environ.get("EMAIL_HOST_USER", "")
@@ -77,6 +80,8 @@ EMAIL_BACKEND = os.environ.get(
     if EMAIL_HOST
     else "django.core.mail.backends.console.EmailBackend",
 )
+GMAIL_SA_KEY = os.environ.get("GMAIL_SA_KEY", "")
+GMAIL_SENDER = os.environ.get("GMAIL_SENDER", "")
 PASSWORD_RESET_TIMEOUT = 60 * 60 * 24  # reset links are good for 24 hours
 
 MIDDLEWARE = [
