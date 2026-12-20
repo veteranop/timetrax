@@ -11,6 +11,7 @@
     <div class="form-2">{% include "tickets/_field.html" with f=form.name %}{% include "tickets/_field.html" with f=form.billing_mode %}</div>
     <div class="form-2">{% include "tickets/_field.html" with f=form.hourly_rate %}{% include "tickets/_field.html" with f=form.contact_name %}</div>
     <div class="form-2">{% include "tickets/_field.html" with f=form.contact_email %}{% include "tickets/_field.html" with f=form.contact_phone %}</div>
+    <div class="form-2">{% include "tickets/_field.html" with f=form.patch_day %}{% include "tickets/_field.html" with f=form.patch_time %}</div>
     {% include "tickets/_field.html" with f=form.notes %}
     <div class="form-actions"><button class="btn" type="submit">Add client</button></div>
   </form>
