@@ -77,6 +77,15 @@ class SendTests(ApprovalBase):
         token = self.link_url().rstrip("/").rsplit("/", 1)[1]
         self.assertFalse(ApprovalLink.objects.filter(token_hash=token).exists())
 
+    def test_email_shows_the_plain_link_under_the_button(self):
+        # Gmail rewrites anchors through google.com/url (Redirect Notice interstitial);
+        # the visible address gives the approver something to copy when the button misbehaves.
+        self.send(self.draft())
+        sent = [m for m in mail.outbox if "Approval needed" in m.subject]
+        html = sent[0].alternatives[0][0]
+        self.assertIn(self.link_url(), html)
+        self.assertIn("copy this address into your browser", html)
+
     def test_contents_cannot_change_after_sending(self):
         b = self.send(self.draft())
         b.hosts = HOSTS[:1]
