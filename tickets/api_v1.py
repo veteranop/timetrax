@@ -352,6 +352,8 @@ def batch_json(b):
         "sent_at": _iso(b.sent_at), "expires_at": _iso(b.expires_at),
         "decided_at": _iso(b.decided_at),
         "decided_by": (b.decided_by.get_full_name() or b.decided_by.email) if b.decided_by else None,
+        "approved_hosts": b.approved_hosts or [], "approved_start": _iso(b.approved_start),
+        "approved_end": _iso(b.approved_end),
         "decision_note": b.decision_note, "result_at": _iso(b.result_at), "result_note": b.result_note,
         "url": f"/approvals/{b.id}/",
     }

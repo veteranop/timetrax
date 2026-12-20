@@ -2,7 +2,7 @@
   <p style="margin:0 0 4px;color:#6f7c89;font-size:13px">{{ site.organization_name }} &middot; {{ batch.reference }}</p>
   <h1 style="font-size:20px;margin:0 0 12px">{% if approved %}Updates approved{% else %}Updates declined{% endif %}: {{ batch.title }}</h1>
   <p style="margin:0 0 12px">{{ batch.decided_by.get_full_name|default:batch.decided_by.email }} {% if approved %}approved{% else %}declined{% endif %} these updates for {{ batch.client.name }} on {{ batch.decided_at|localtime|date:"D, M j, g:i A" }}.</p>
-  {% if approved %}<p style="margin:0 0 12px">We'll install exactly what was listed{% if batch.window_start %}, starting {{ batch.window_start|localtime|date:"D, M j, g:i A" }}{% endif %}. If anything differs, we stop and ask again.</p>
+  {% if approved %}<p style="margin:0 0 12px">We'll install on {{ batch.approved_host_count }} of {{ batch.host_count }} computer{{ batch.host_count|pluralize }}: {{ batch.approved_hosts|join:", " }}. Starting {% if batch.approved_start %}{{ batch.approved_start|localtime|date:"D, M j, g:i A" }}{% else %}as soon as possible{% endif %}. If anything differs, we stop and ask again.</p>
   {% else %}<p style="margin:0 0 12px">Nothing will be installed.{% if for_staff %}{% else %} We'll get in touch about when to try again.{% endif %}</p>{% endif %}
   {% if batch.decision_note %}<p style="margin:0 0 12px;padding:10px 12px;background:#f3f5f6;border-radius:6px">"{{ batch.decision_note }}"</p>{% endif %}
   {% if not for_staff %}<p style="margin:0;color:#6f7c89;font-size:13px">If this wasn't you, call us right away{% if site.support_phone %} at {{ site.support_phone }}{% endif %}.</p>{% endif %}

@@ -72,6 +72,15 @@ class Client(models.Model):
     notes = models.TextField(blank=True)
     created_at = models.DateTimeField(auto_now_add=True)
 
+    # Usual patching window for this client: suggested as the default answer time on the
+    # approval page (e.g. Tuesdays 8:00 PM). The approver can always pick another time.
+    patch_day = models.PositiveSmallIntegerField(
+        null=True, blank=True, choices=[(0, "Monday"), (1, "Tuesday"), (2, "Wednesday"), (3, "Thursday"),
+                                         (4, "Friday"), (5, "Saturday"), (6, "Sunday")],
+        help_text="Usual patching day — suggested when a client approves updates.")
+    patch_time = models.TimeField(null=True, blank=True,
+                                  help_text="Usual patching time — suggested when a client approves updates.")
+
     # Stripe Customer id, cached on first invoice (like Cellfire caches it in Firebase).
     stripe_customer_id = models.CharField(max_length=40, blank=True, editable=False)
 
@@ -517,6 +526,11 @@ class PatchBatch(models.Model):
     decided_ip = models.GenericIPAddressField(null=True, blank=True)
     decision_note = models.TextField(blank=True)
     approved_hash = models.CharField(max_length=64, blank=True)
+    # What the approver actually agreed to: a subset of the hosts on the batch (names from
+    # hosts[]) and the time they chose to have it installed. Empty on a declined batch.
+    approved_hosts = models.JSONField(default=list, blank=True)
+    approved_start = models.DateTimeField(null=True, blank=True)
+    approved_end = models.DateTimeField(null=True, blank=True)
 
     result_at = models.DateTimeField(null=True, blank=True)
     result_note = models.TextField(blank=True)
@@ -565,6 +579,19 @@ class PatchBatch(models.Model):
     @property
     def reboot_count(self):
         return sum(1 for h in self.hosts or [] if h.get("reboot"))
+
+    @property
+    def approved_host_objs(self):
+        """The hosts the approver agreed to. Older approvals (before scope was recorded) mean all."""
+        names = self.approved_hosts or []
+        if not names:
+            return list(self.hosts or [])
+        keep = set(names)
+        return [h for h in self.hosts or [] if h.get("name") in keep]
+
+    @property
+    def approved_host_count(self):
+        return len(self.approved_host_objs)
 
     def save(self, *args, **kwargs):
         # Frozen content can't change after sending: the approval would no longer match.

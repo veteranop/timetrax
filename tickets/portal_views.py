@@ -236,23 +236,46 @@ def _no_store(resp):
 def _approval_response(request, batch, user, via, action_url):
     from . import approvals
     error, done = None, None
+    posted_when = ""
     if request.method == "POST":
         choice = request.POST.get("decision")
+        posted_when = request.POST.get("when", "")
         if choice not in ("approve", "decline"):
             error = "Choose Approve or Decline."
         else:
             try:
+                # "hosts_present" tells us the form really offered the tick-boxes: unticking
+                # every computer then means "none", not "not asked" (older callers/API).
+                hosts = request.POST.getlist("hosts") if "hosts_present" in request.POST else None
+                when = approvals.parse_local_when(posted_when) if choice == "approve" else None
                 batch = approvals.decide(batch, user, choice == "approve", request.POST.get("typed_name", ""),
-                                         request.POST.get("note", ""), via=via, request=request)
+                                         request.POST.get("note", ""), via=via, request=request,
+                                         hosts=hosts, when=when)
                 done = choice
             except approvals.ApprovalError as e:
                 error = str(e)
         batch.refresh_from_db()
     batch.refresh_expiry()
+    names = [h.get("name") for h in batch.hosts or []]
+    if request.method == "POST" and "hosts_present" in request.POST:
+        selected_hosts = request.POST.getlist("hosts")
+    else:
+        selected_hosts = names
+    suggested = approvals.next_patch_window(batch.client)
+    if error and posted_when:
+        when_value = posted_when
+    elif suggested:
+        when_value = timezone.localtime(suggested).strftime("%Y-%m-%dT%H:%M")
+    elif batch.window_start:
+        when_value = timezone.localtime(batch.window_start).strftime("%Y-%m-%dT%H:%M")
+    else:
+        when_value = ""
     resp = render(request, "tickets/portal/approval.html", {
         "batch": batch, "approver": user, "via": via, "action_url": action_url, "error": error, "done": done,
         "can_decide": approvals.can_decide(user, batch) and batch.is_open_for_decision,
         "typed_name": request.POST.get("typed_name", "") if error else "",
+        "selected_hosts": selected_hosts, "when_value": when_value,
+        "schedule_label": approvals.schedule_label(batch.client),
     }, status=400 if error else 200)
     return _no_store(resp)
 
