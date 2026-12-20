@@ -21,13 +21,14 @@ import hashlib
 import hmac
 import re
 import secrets
-from datetime import timedelta
+from datetime import datetime, timedelta
 
 from django.conf import settings
 from django.core.mail import EmailMultiAlternatives
 from django.db import transaction
 from django.template.loader import render_to_string
 from django.utils import timezone
+from django.utils.dateparse import parse_datetime
 
 from .login_codes import audit
 from .models import ApprovalLink, Comment, Item, PatchBatch, SiteSettings, User
@@ -136,6 +137,53 @@ def can_decide(user, batch) -> bool:
 
 def _norm(s):
     return " ".join((s or "").lower().split())
+
+
+# ── the approver's choices: which computers, and when ────────────────────────
+
+WEEKDAY_NAMES = ["Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday"]
+
+
+def _clock(t):
+    """8:00 PM — portable (no strftime %-I on Windows)."""
+    h = t.hour % 12 or 12
+    return f"{h}:{t.minute:02d} {'AM' if t.hour < 12 else 'PM'}"
+
+
+def schedule_label(client) -> str:
+    """'Tuesdays, 8:00 PM' — or '' when the client has no usual patching window."""
+    if client is None or client.patch_day is None or client.patch_time is None:
+        return ""
+    return f"{WEEKDAY_NAMES[client.patch_day]}s, {_clock(client.patch_time)}"
+
+
+def next_patch_window(client, now=None):
+    """The next occurrence of the client's usual patching window (aware), or None if unset."""
+    if client is None or client.patch_day is None or client.patch_time is None:
+        return None
+    now = now or timezone.now()
+    local_now = timezone.localtime(now)
+    for days in range(0, 8):
+        day = (local_now + timedelta(days=days)).date()
+        if day.weekday() != client.patch_day:
+            continue
+        cand = timezone.make_aware(datetime.combine(day, client.patch_time))
+        if cand > now:
+            return cand
+    return None
+
+
+def parse_local_when(raw):
+    """datetime-local form value ('2026-12-24T20:00') -> aware datetime. None when empty."""
+    raw = (raw or "").strip()
+    if not raw:
+        return None
+    dt = parse_datetime(raw)
+    if dt is None:
+        raise ApprovalError("Pick a date and time for the updates.")
+    if timezone.is_naive(dt):
+        dt = timezone.make_aware(dt)
+    return dt
 
 
 def name_matches(user, typed) -> bool:
@@ -267,8 +315,14 @@ def locked_batch_queryset(pk):
     return PatchBatch.objects.select_for_update().select_related("client").filter(pk=pk)
 
 
-def decide(batch: PatchBatch, user, approve: bool, typed_name="", note="", via="portal", request=None):
-    """Record a client approver's decision. Raises ApprovalError with a reason to show."""
+def decide(batch: PatchBatch, user, approve: bool, typed_name="", note="", via="portal", request=None,
+           hosts=None, when=None):
+    """Record a client approver's decision. Raises ApprovalError with a reason to show.
+
+    ``hosts`` — the computer names the approver ticked (None means the whole request, as
+    before). ``when`` — the date/time they chose for the install (None means the batch's
+    own maintenance window, or as soon as approved when it has none).
+    """
     with transaction.atomic():
         batch = locked_batch_queryset(batch.pk).get()
         batch.refresh_expiry()
@@ -282,6 +336,29 @@ def decide(batch: PatchBatch, user, approve: bool, typed_name="", note="", via="
             want = user.get_full_name()
             raise ApprovalError(f"Type your full name ({want}) to approve." if want else "Type your full name to approve.")
         now = timezone.now()
+        approved_hosts, approved_start, approved_end = [], None, None
+        if approve:
+            names = [h.get("name") for h in batch.hosts or []]
+            chosen = names if hosts is None else [str(h).strip() for h in hosts]
+            picked = []
+            for c in chosen:
+                if c and c not in picked:
+                    picked.append(c)
+            if not picked:
+                raise ApprovalError("Tick at least one computer to approve.")
+            if any(c not in names for c in picked):
+                raise ApprovalError("One of those computers is not on this request. Ask us for a new one.")
+            approved_hosts = [n for n in names if n in picked]
+            if when is not None:
+                if timezone.is_naive(when):
+                    when = timezone.make_aware(when)
+                if when <= now:
+                    raise ApprovalError("Pick a time in the future — that one has already passed.")
+                approved_start = when
+            else:
+                approved_start = batch.window_start  # None -> as soon as it's approved
+            if approved_start and batch.window_start and batch.window_end:
+                approved_end = approved_start + (batch.window_end - batch.window_start)
         batch.status = PatchBatch.Status.APPROVED if approve else PatchBatch.Status.DECLINED
         batch.decided_at, batch.decided_by, batch.decided_via = now, user, via
         batch.decided_name = " ".join((typed_name or "").split())[:200] if approve else ""
@@ -290,20 +367,32 @@ def decide(batch: PatchBatch, user, approve: bool, typed_name="", note="", via="
             from .login_codes import client_ip
             batch.decided_ip = client_ip(request)
         batch.decision_note = (note or "").strip()[:2000]
+        batch.approved_hosts = approved_hosts
+        batch.approved_start, batch.approved_end = approved_start, approved_end
         if approve:
             batch.approved_hash = batch.content_hash
         batch.save()
         batch.links.filter(revoked_at__isnull=True).update(revoked_at=now)
         verb = "approved" if approve else "declined"
+        scope = ""
+        if approve:
+            scope = (f" Computers: {', '.join(approved_hosts)} ({len(approved_hosts)} of {batch.host_count})."
+                     f"{f' Install at {_when(approved_start)}.' if approved_start else ' Install as soon as possible.'}")
         _note(batch, f"{batch.reference} {verb} by {user.get_full_name() or user.email} via "
                      f"{'email link' if via == 'email_link' else 'portal'} at {_when(now)}"
                      f"{f' from {batch.decided_ip}' if batch.decided_ip else ''}."
+                     f"{scope}"
                      f"{f' Note: {batch.decision_note}' if batch.decision_note else ''}"
                      f"{f' Approved hash {batch.approved_hash[:12]}.' if approve else ''}")
         audit(request, f"approval_{verb}", user=user, client=batch.client, batch=batch.pk, via=via,
-              content_hash=batch.content_hash, typed_name=batch.decided_name)
+              content_hash=batch.content_hash, typed_name=batch.decided_name,
+              approved_hosts=approved_hosts, approved_start=_utc_iso(approved_start))
         transaction.on_commit(lambda: _notify_decision(batch))
     return batch
+
+
+def _utc_iso(dt):
+    return timezone.localtime(dt).replace(microsecond=0).isoformat() if dt else None
 
 
 def _notify_decision(batch):

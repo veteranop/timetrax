@@ -5,6 +5,8 @@
   <div><div class="k">{% if batch.status == 'pending' or batch.status == 'draft' %}Answer by{% else %}Changes{% endif %}</div><div class="v">{% if batch.status == 'pending' %}{{ batch.expires_at|localtime|date:"D, M j, g:i A" }}{% elif batch.status == 'draft' %}Set when sent{% else %}{{ batch.change_count }} on {{ batch.host_count }} computer{{ batch.host_count|pluralize }}{% endif %}</div></div>
 </div>
 
+{% if batch.approved_hosts %}<p class="meta" style="margin-top:8px">Approved for {{ batch.approved_host_count }} of {{ batch.host_count }} computer{{ batch.host_count|pluralize }}: {{ batch.approved_hosts|join:", " }}{% if batch.approved_start %} &middot; install at {{ batch.approved_start|localtime|date:"D, M j, g:i A" }}{% endif %}</p>{% endif %}
+
 <h2 class="section-title">What will change</h2>
 <div class="panel">
   {% for h in batch.hosts %}

@@ -157,7 +157,7 @@ class ClientForm(forms.ModelForm):
     class Meta:
         model = Client
         fields = ["name", "billing_mode", "hourly_rate", "contact_name", "contact_email", "contact_phone",
-                  "stripe_subscription_id", "notes"]
+                  "patch_day", "patch_time", "stripe_subscription_id", "notes"]
         widgets = {"notes": forms.Textarea(attrs={"rows": 3})}
         labels = {"contact_name": "Main contact", "contact_email": "Contact email",
                   "contact_phone": "Contact phone", "stripe_subscription_id": "Stripe subscription id"}

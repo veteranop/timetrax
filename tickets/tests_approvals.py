@@ -3,7 +3,7 @@
 import json
 import os
 import re
-from datetime import timedelta
+from datetime import datetime, time, timedelta
 from unittest import mock
 
 from django.core import mail
@@ -215,6 +215,110 @@ class EmailLinkTests(ApprovalBase):
         self.assertEqual(PatchBatch.objects.get(pk=self.batch.pk).status, PatchBatch.Status.PENDING)
 
 
+class ScopeAndTimeTests(ApprovalBase):
+    """The approver picks which computers to approve and when to install them."""
+
+    def setUp(self):
+        super().setUp()
+        self.batch = self.send(self.draft())
+        self.url = self.path(self.link_url())
+
+    def approve(self, url=None, **data):
+        payload = {"decision": "approve", "typed_name": "Avery Stone", "hosts_present": "1",
+                   "hosts": ["Front desk PC"], "when": ""}
+        payload.update(data)
+        with self.captureOnCommitCallbacks(execute=True):
+            return self.portal_post(url or self.url, payload)
+
+    def test_page_offers_each_computer_ticked_and_a_time_field(self):
+        r = self.portal_get(self.url)
+        self.assertContains(r, 'name="hosts" value="Front desk PC" checked')
+        self.assertContains(r, 'name="hosts" value="Exam room 2 PC" checked')
+        self.assertContains(r, 'name="hosts_present"')
+        self.assertContains(r, 'type="datetime-local"')
+
+    def test_default_time_is_the_clients_usual_window(self):
+        self.a.patch_day, self.a.patch_time = 1, time(20, 0)  # Tuesdays, 8:00 PM
+        self.a.save()
+        r = self.portal_get(self.url)
+        sug = approvals.next_patch_window(self.a)
+        self.assertEqual(timezone.localtime(sug).weekday(), 1)
+        self.assertEqual((timezone.localtime(sug).hour, timezone.localtime(sug).minute), (20, 0))
+        self.assertContains(r, f'value="{timezone.localtime(sug).strftime("%Y-%m-%dT%H:%M")}"')
+        self.assertContains(r, "Tuesdays, 8:00 PM")
+
+    def test_next_patch_window_rolls_to_next_week_once_passed(self):
+        now = timezone.make_aware(datetime(2026, 12, 19, 12, 0))  # a Saturday
+        c = Client(patch_day=1, patch_time=time(20, 0))
+        got = approvals.next_patch_window(c, now=now)
+        self.assertEqual(timezone.localtime(got).strftime("%Y-%m-%d %H:%M"), "2026-12-22 20:00")
+        late = timezone.make_aware(datetime(2026, 12, 22, 21, 0))  # after that Tuesday's slot
+        got = approvals.next_patch_window(c, now=late)
+        self.assertEqual(timezone.localtime(got).strftime("%Y-%m-%d %H:%M"), "2026-12-29 20:00")
+        self.assertIsNone(approvals.next_patch_window(Client(), now=now))
+
+    def test_approve_subset_records_hosts_and_time(self):
+        chosen = timezone.localtime(timezone.now() + timedelta(days=2)).replace(hour=0, minute=0, second=0, microsecond=0)
+        r = self.approve(hosts=["Exam room 2 PC"], when=timezone.localtime(chosen).strftime("%Y-%m-%dT%H:%M"))
+        self.assertContains(r, "Approved. Thank you")
+        b = PatchBatch.objects.get(pk=self.batch.pk)
+        self.assertEqual(b.status, PatchBatch.Status.APPROVED)
+        self.assertEqual(b.approved_hosts, ["Exam room 2 PC"])
+        self.assertEqual(b.approved_host_count, 1)
+        self.assertEqual([h["name"] for h in b.approved_host_objs], ["Exam room 2 PC"])
+        self.assertEqual(b.approved_start, chosen)
+        self.assertEqual(b.approved_hash, b.content_hash)
+        note = Comment.objects.filter(item=b.item).order_by("-id").first().body
+        self.assertIn("1 of 2", note)
+        self.assertIn("Exam room 2 PC", note)
+        confirm = [m for m in mail.outbox if m.subject.startswith(f"{b.reference} approved")]
+        self.assertTrue(any("Exam room 2 PC" in m.body for m in confirm))
+
+    def test_form_not_offering_boxes_approves_all(self):
+        with self.captureOnCommitCallbacks(execute=True):
+            self.portal_post(self.url, {"decision": "approve", "typed_name": "Avery Stone"})
+        b = PatchBatch.objects.get(pk=self.batch.pk)
+        self.assertEqual(b.approved_hosts, ["Front desk PC", "Exam room 2 PC"])
+        self.assertIsNone(b.approved_start)  # no window set -> as soon as possible
+
+    def test_unticking_every_computer_is_refused(self):
+        r = self.portal_post(self.url, {"decision": "approve", "typed_name": "Avery Stone",
+                                        "hosts_present": "1", "when": ""})
+        self.assertEqual(r.status_code, 400)
+        self.assertContains(r, "Tick at least one computer", status_code=400)
+        self.assertEqual(PatchBatch.objects.get(pk=self.batch.pk).status, PatchBatch.Status.PENDING)
+
+    def test_time_in_the_past_is_refused(self):
+        past = timezone.localtime(timezone.now() - timedelta(hours=1)).strftime("%Y-%m-%dT%H:%M")
+        r = self.approve(when=past)
+        self.assertEqual(r.status_code, 400)
+        self.assertContains(r, "already passed", status_code=400)
+        self.assertEqual(PatchBatch.objects.get(pk=self.batch.pk).status, PatchBatch.Status.PENDING)
+
+    def test_unknown_computer_is_refused(self):
+        r = self.approve(hosts=["Front desk PC", "Ghost PC"])
+        self.assertEqual(r.status_code, 400)
+        self.assertContains(r, "not on this request", status_code=400)
+
+    def test_chosen_time_keeps_the_window_length(self):
+        start = timezone.now() + timedelta(days=5)
+        b = self.send(self.draft(window_start=start, window_end=start + timedelta(hours=2)))
+        url = self.path(self.link_url())
+        chosen = timezone.localtime(timezone.now() + timedelta(days=2)).replace(hour=3, minute=0, second=0, microsecond=0)
+        self.approve(url=url, hosts=["Front desk PC", "Exam room 2 PC"],
+                     when=timezone.localtime(chosen).strftime("%Y-%m-%dT%H:%M"))
+        b.refresh_from_db()
+        self.assertEqual(b.approved_start, chosen)
+        self.assertEqual(b.approved_end, chosen + timedelta(hours=2))
+
+    def test_decline_records_no_scope(self):
+        self.portal_post(self.url, {"decision": "decline", "hosts_present": "1", "hosts": ["Front desk PC"]})
+        b = PatchBatch.objects.get(pk=self.batch.pk)
+        self.assertEqual(b.status, PatchBatch.Status.DECLINED)
+        self.assertEqual(b.approved_hosts, [])
+        self.assertIsNone(b.approved_start)
+
+
 class PortalSessionTests(ApprovalBase):
     def setUp(self):
         super().setUp()
@@ -350,3 +454,8 @@ class ApiTests(ApprovalBase):
         self.assertEqual(r.json()["data"]["status"], "verified")
         r = self.client.get(f"/api/v1/patch-batches/?status=verified", **self.H)
         self.assertEqual(r.json()["meta"]["total"], 1)
+        r = self.client.get(f"/api/v1/patch-batches/{b.pk}/", **self.H)
+        d = r.json()["data"]
+        self.assertEqual(d["approved_hosts"], ["Front desk PC", "Exam room 2 PC"])
+        self.assertIn("approved_start", d)
+        self.assertIn("approved_end", d)
