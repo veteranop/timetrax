@@ -443,3 +443,23 @@ def patch_batch_result(request, pk):
     except ApprovalError as e:
         raise ApiError(409, "conflict", str(e))
     return JsonResponse({"data": batch_json(_get_batch(pk))})
+
+
+@endpoint("POST")
+def patch_batch_send(request, pk):
+    """Send a draft batch to the client's approvers (the automation's autosend).
+
+    The scanner/automation creates a draft and calls this; the email with the approval
+    link goes to whoever can approve for that client. The approver still has to press
+    Approve on the link - the API can neither approve nor decline.
+    """
+    from .approvals import ApprovalError, send_for_approval
+    b = _get_batch(pk)
+    try:
+        recipients = send_for_approval(b, None, request)
+    except ApprovalError as e:
+        raise ApiError(409, "conflict", str(e))
+    out = batch_json(_get_batch(pk))
+    out["recipients"] = [u.email for u in recipients]
+    return JsonResponse({"data": out})
+
