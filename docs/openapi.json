@@ -629,7 +629,7 @@
       },
       "post": {
         "operationId": "createPatchBatch",
-        "summary": "Create a draft batch. A person reviews and sends it for approval in the web app; the API can't send or approve.",
+        "summary": "Create a draft batch. It can be sent for approval here (POST /patch-batches/{id}/send/); the API can never approve or decline.",
         "requestBody": {
           "required": true,
           "content": {
@@ -726,6 +726,47 @@
             }
           }
         },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "data": {
+                      "$ref": "#/components/schemas/PatchBatch"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/Error"
+          },
+          "404": {
+            "$ref": "#/components/responses/Error"
+          },
+          "409": {
+            "$ref": "#/components/responses/Error"
+          }
+        }
+      }
+    },
+    "/patch-batches/{id}/send/": {
+      "parameters": [
+        {
+          "name": "id",
+          "in": "path",
+          "required": true,
+          "schema": {
+            "type": "integer"
+          }
+        }
+      ],
+      "post": {
+        "operationId": "sendPatchBatch",
+        "summary": "Send a draft batch to the client's approvers (autosend the approval email). The approver still approves on the link.",
         "responses": {
           "200": {
             "content": {

@@ -468,3 +468,28 @@ class ApiTests(ApprovalBase):
         self.assertEqual(d["approved_hosts"], ["Front desk PC", "Exam room 2 PC"])
         self.assertIn("approved_start", d)
         self.assertIn("approved_end", d)
+
+    def test_send_draft_emails_approver_and_freezes(self):
+        r = self.post("/api/v1/patch-batches/", {"client_id": self.a.pk, "title": "From scanner",
+                                                 "hosts": HOSTS, "external_ref": "VS-43"})
+        bid = r.json()["data"]["id"]
+        with self.captureOnCommitCallbacks(execute=True):
+            r = self.post(f"/api/v1/patch-batches/{bid}/send/", {})
+        self.assertEqual(r.status_code, 200, r.content)
+        d = r.json()["data"]
+        self.assertEqual(d["status"], "pending")
+        self.assertEqual(d["recipients"], ["manager@a.example.test"])
+        self.assertTrue(d["content_hash"])
+        self.assertTrue(any("Approval needed" in m.subject and "manager@a.example.test" in m.to for m in mail.outbox))
+
+    def test_send_refuses_non_draft_and_unknown(self):
+        b = self.send(self.draft())
+        r = self.post(f"/api/v1/patch-batches/{b.pk}/send/", {})
+        self.assertEqual(r.status_code, 409)
+        r = self.post("/api/v1/patch-batches/999999/send/", {})
+        self.assertEqual(r.status_code, 404)
+
+    def test_send_requires_key(self):
+        b = self.draft()
+        r = self.client.post(f"/api/v1/patch-batches/{b.pk}/send/", "{}", content_type="application/json")
+        self.assertEqual(r.status_code, 401)
