@@ -17,6 +17,7 @@
   <select id="r-year" name="year" onchange="this.form.submit()" style="width:auto">{% for y in years %}<option value="{{ y }}" {% if y == year %}selected{% endif %}>{{ y }}</option>{% endfor %}</select>
   <noscript><button class="btn btn-quiet" type="submit">Show</button></noscript>
 </form>
+<a class="btn btn-quiet" href="{% url 'tickets:hours_report' %}?from={{ start|date:'Y-m-d' }}&to={{ end|date:'Y-m-d' }}{% if client_id %}&client={{ client_id }}{% endif %}">Hours worked</a>
 <a class="btn btn-quiet" href="{% url 'tickets:reports_export' %}?year={{ year }}&month={{ month }}{% if client_id %}&client={{ client_id }}{% endif %}"><svg><use href="#i-download"/></svg>Download CSV</a>
 {% endblock %}
 {% block content %}

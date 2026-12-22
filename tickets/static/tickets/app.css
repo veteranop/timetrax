@@ -471,3 +471,23 @@ textarea.mono { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, mono
 .people form { display: flex; gap: 6px; flex-wrap: wrap; }
 .btn-sm { padding: 5px 10px; font-size: var(--fs-sm); }
 .decide .field + .field { margin-top: 14px; }
+
+/* ── top-bar search, billable pills, ticket printing (2026-12-22) ──────── */
+.topbar-tools { display: flex; align-items: center; gap: 14px; flex-wrap: wrap; }
+.top-search { margin: 0; }
+.top-search input { width: 250px; max-width: 46vw; padding: 8px 12px; border: 1px solid var(--rule); border-radius: var(--r-sm); font: inherit; font-size: var(--fs-sm); background: #fff; color: var(--ink); }
+.top-search input:focus { outline: 3px solid var(--signal); outline-offset: 1px; }
+.pill-row { display: inline-flex; gap: 6px; flex-wrap: wrap; }
+.bill-pill { border: 1px solid var(--rule); background: #fff; color: var(--ink-2); font: inherit; font-size: var(--fs-xs); font-weight: 600; padding: 4px 10px; border-radius: 999px; cursor: pointer; }
+.bill-pill:hover { border-color: var(--ink-3); }
+.bill-pill.on { background: var(--go); border-color: var(--go); color: var(--go-ink); }
+
+@media print {
+  .event-edit, .crumb, .composer, .top-search, .pill-row, .ticket-detail form, .no-print { display: none !important; }
+  .detail { display: block; }
+  .panel { border: 0; box-shadow: none; padding: 0; }
+  .panel-head h2 { font-size: 13pt; }
+  .timeline .event, .panel-head { break-inside: avoid; }
+  .ticket-head h1 { font-size: 18pt; }
+  .facts { display: flex; flex-wrap: wrap; gap: 6px 28px; }
+}

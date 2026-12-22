@@ -121,3 +121,71 @@ def client_report(client, start, end, show_hours=False):
             item__client=client, created_at__date__gte=start, created_at__date__lte=end
         ).aggregate(h=Sum("hours"))["h"] or Decimal("0")
     return report
+
+
+def hours_report(user, start, end, client_id=None):
+    """Hours worked per ticket in a period: hours, billable vs non-billable, $ and notes.
+
+    Visible to operators AND to the client's own users (Mark, 2026-12-22): a client must
+    be able to see which tickets were worked, whether the work is billable, and the notes
+    of what happened. Scope comes from Item.objects.for_user(user) like every report, so a
+    client only ever sees their own tickets.
+
+    Billability is billing.note_verdict() — the same verdict the invoice run uses, including
+    the operator's per-ticket click (Item.billing_override).
+    """
+    from . import billing
+
+    scope = Item.objects.for_user(user).select_related("client")
+    if client_id:
+        scope = scope.filter(client_id=client_id)
+
+    notes = (
+        WorkNote.objects
+        .filter(item__in=scope, created_at__date__gte=start, created_at__date__lte=end)
+        .select_related("item", "item__client", "author")
+        .order_by("created_at")
+    )
+
+    grouped = {}
+    for n in notes:
+        v = billing.note_verdict(n)
+        g = grouped.setdefault(n.item_id, {
+            "item": n.item, "notes": [], "hours": Decimal("0"), "billable_hours": Decimal("0"),
+        })
+        g["notes"].append({
+            "note": n, "verdict": v, "label": billing.VERDICT_LABELS.get(v, v),
+            "billable": v == billing.BILLABLE,
+        })
+        g["hours"] += n.hours
+        if v == billing.BILLABLE:
+            g["billable_hours"] += n.hours
+
+    rows = []
+    tot_hours = tot_billable = tot_amount = Decimal("0")
+    for g in grouped.values():
+        c = g["item"].client
+        rate = c.hourly_rate if c.billing_mode == Client.BillingMode.HOURLY and c.hourly_rate else None
+        g["rate"] = rate
+        g["nonbillable_hours"] = g["hours"] - g["billable_hours"]
+        g["amount"] = (g["billable_hours"] * rate).quantize(Decimal("0.01")) if rate else None
+        g["verdicts"] = sorted({e["verdict"] for e in g["notes"]})
+        g["verdict_labels"] = sorted({e["label"] for e in g["notes"]})
+        tot_hours += g["hours"]
+        tot_billable += g["billable_hours"]
+        if g["amount"] is not None:
+            tot_amount += g["amount"]
+        rows.append(g)
+    rows.sort(key=lambda g: (g["item"].ticket_number or ""))
+
+    return {
+        "rows": rows,
+        "ticket_count": len(rows),
+        "total_hours": tot_hours,
+        "billable_hours": tot_billable,
+        "nonbillable_hours": tot_hours - tot_billable,
+        "total_amount": tot_amount,
+        "has_amount": any(r["amount"] is not None for r in rows),
+        "show_internal": not user.is_client_user,
+        "client": (rows[0]["item"].client if rows else None),
+    }

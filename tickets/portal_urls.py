@@ -15,5 +15,6 @@ urlpatterns = [
     path("approvals/<int:pk>/", v.portal_approval_detail, name="portal_approval"),
     path("reports/", v.portal_reports, name="portal_reports"),
     path("reports/service/<int:year>/<int:month>/", v.portal_service_report, name="portal_service_report"),
+    path("reports/hours/", v.portal_hours_report, name="portal_hours_report"),
     path("reports/<slug:slug>/", v.portal_canned_report, name="portal_canned"),
 ]

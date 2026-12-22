@@ -51,7 +51,15 @@
         <h1>{% block heading %}{% endblock %}</h1>
         {% block subheading %}{% endblock %}
       </div>
-      <div class="form-actions">{% block actions %}{% endblock %}</div>
+      <div class="topbar-tools">
+        {% if user.is_authenticated %}
+        <form class="top-search no-print" method="get" action="{% url 'tickets:search' %}" role="search">
+          <label class="sr-only" for="site-search">Search tickets</label>
+          <input id="site-search" type="search" name="q" value="{{ request.GET.q }}" placeholder="Search tickets, notes, customers…" autocomplete="off">
+        </form>
+        {% endif %}
+        <div class="form-actions">{% block actions %}{% endblock %}</div>
+      </div>
     </header>
     <main class="content" id="main">
       {% for message in messages %}<div class="flash {{ message.tags }}" role="status">{{ message }}</div>{% endfor %}

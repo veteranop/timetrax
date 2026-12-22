@@ -1196,3 +1196,110 @@ class AutomationRoundingTests(TestCase):
         self.assertEqual(br.round_up_automated(Decimal("0")), Decimal("0"))
         # the human session rule is untouched
         self.assertEqual(br.round_up_half(Decimal("0.10")), Decimal("0.50"))
+
+
+class TicketPageAndReportTests(TestCase):
+    """Reassign + billability click on the ticket page, hours report, top-bar search."""
+
+    def setUp(self):
+        from .models import Client, Item, User, WorkNote
+        self.op = User.objects.create_user("mark", password="pw", role=User.Role.OPERATOR)
+        self.acme = Client.objects.create(name="Acme Radio", billing_mode="hourly",
+                                          hourly_rate=Decimal("75.00"))
+        self.other = Client.objects.create(name="Other Co", billing_mode="contract")
+        self.t = Item.objects.create(title="Stream encoder on the fritz", client=self.acme, priority="H")
+        self.n = WorkNote.objects.create(item=self.t, author=self.op, body="Rebuilt the encoder config",
+                                         hours=Decimal("2.00"))
+        self.clientuser = User.objects.create_user("cli", password="pw", role=User.Role.CLIENT,
+                                                   client=self.acme)
+        self.other_ticket = Item.objects.create(title="Acme-free secret job", client=self.other, priority="M")
+
+    def test_ticket_page_has_reassign_toggle_and_print(self):
+        self.client.force_login(self.op)
+        html = self.client.get(f"/ticket/{self.t.id}/").content.decode()
+        self.assertIn('value="reassign"', html)
+        self.assertIn("Move", html)
+        self.assertIn("set_billability", html)
+        self.assertIn("Auto (rules)", html)
+        self.assertIn("window.print()", html)
+        self.assertIn("$150.00", html)   # 2h @ $75
+
+    def test_billability_click_overrides_rules(self):
+        from .models import AuditEvent
+        self.client.force_login(self.op)
+        r = self.client.post(f"/ticket/{self.t.id}/", {"action": "set_billability", "value": "non_billable"})
+        self.assertEqual(r.status_code, 302)
+        self.t.refresh_from_db()
+        self.assertEqual(self.t.billing_override, "non_billable")
+        self.assertEqual(billing.note_verdict(self.n), "manual_nonbillable")
+        self.assertTrue(AuditEvent.objects.filter(action="ticket_billability_set",
+                                                  detail__item_id=self.t.id).exists())
+        # and back to billable — even a StudioFire-titled ticket then bills
+        self.t.title = "StudioFire: training video"
+        self.t.save(update_fields=["title"])
+        self.client.post(f"/ticket/{self.t.id}/", {"action": "set_billability", "value": "billable"})
+        self.t.refresh_from_db()
+        self.assertEqual(billing.note_verdict(self.n), "billable")
+        p = billing.preview_client(self.acme, self.n.created_at.date(), self.n.created_at.date())
+        self.assertEqual(p["billable_hours"], Decimal("2.00"))
+
+    def test_reassign_from_ticket_page(self):
+        self.client.force_login(self.op)
+        r = self.client.post(f"/ticket/{self.t.id}/", {"action": "reassign", "client": self.other.id})
+        self.assertEqual(r.status_code, 302)
+        self.t.refresh_from_db()
+        self.assertEqual(self.t.client_id, self.other.id)
+
+    def test_client_cannot_reassign_or_toggle(self):
+        self.client.force_login(self.clientuser)
+        r = self.client.post(f"/ticket/{self.t.id}/", {"action": "reassign", "client": self.other.id})
+        self.assertEqual(r.status_code, 404)
+        r = self.client.post(f"/ticket/{self.t.id}/", {"action": "set_billability", "value": "non_billable"})
+        self.assertEqual(r.status_code, 404)
+        self.t.refresh_from_db()
+        self.assertEqual(self.t.client_id, self.acme.id)
+
+    def test_hours_report_for_operator(self):
+        self.client.force_login(self.op)
+        from django.utils import timezone
+        today = timezone.localdate()
+        resp = self.client.get("/reports/hours/", {"from": today.isoformat(), "to": today.isoformat()})
+        html = resp.content.decode()
+        self.assertEqual(resp.status_code, 200)
+        self.assertIn("Stream encoder on the fritz", html)
+        self.assertIn("Rebuilt the encoder config", html)   # the note is shown
+        self.assertIn("$150.00", html)
+        self.assertIn("2 h", html)
+
+    def test_hours_report_for_client_is_scoped_and_shows_billability(self):
+        self.client.force_login(self.clientuser)
+        from django.utils import timezone
+        today = timezone.localdate()
+        resp = self.client.get(f"/reports/hours/?from={today}&to={today}")
+        html = resp.content.decode()
+        self.assertEqual(resp.status_code, 200)
+        self.assertIn("Stream encoder on the fritz", html)
+        self.assertIn("Rebuilt the encoder config", html)
+        self.assertIn("Billable", html)
+        self.assertIn("$150.00", html)
+        self.assertNotIn("Acme-free secret job", html)       # other customer's ticket
+
+    def test_portal_hours_report(self):
+        self.client.force_login(self.clientuser)
+        resp = self.client.get("/portal/reports/hours/")
+        self.assertEqual(resp.status_code, 200)
+        self.assertContains(resp, "Stream encoder on the fritz")
+        self.assertNotContains(resp, "Acme-free secret job")
+
+    def test_search_finds_ticket_number_title_and_note_text(self):
+        self.client.force_login(self.op)
+        r = self.client.get("/search/", {"q": self.t.ticket_number}).content.decode()
+        self.assertIn("Stream encoder on the fritz", r)
+        r = self.client.get("/search/", {"q": "encoder config"}).content.decode()
+        self.assertIn("Stream encoder on the fritz", r)          # matched via work note body
+        self.assertTrue(self.client.get("/search/", {"q": "zzzz-no-hit"}).status_code == 200)
+
+    def test_search_is_tenant_scoped(self):
+        self.client.force_login(self.clientuser)
+        r = self.client.get("/search/", {"q": "secret job"}).content.decode()
+        self.assertNotIn("Acme-free secret job", r)               # other client invisible

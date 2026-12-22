@@ -15,6 +15,12 @@
     {% endfor %}
   </ul>
 </div>
+<h2 class="section-title">Hours worked</h2>
+<div class="panel"><ul class="list"><li>
+  <span class="event-icon" aria-hidden="true"><svg><use href="#i-clock"/></svg></span>
+  <div><a class="what" href="{% url 'portal_hours_report' %}">Hours worked — tickets, billable or not, and what we did</a><div class="when">Every ticket we worked, the hours, whether it is billable, the amount, and the notes</div></div>
+  <a class="btn btn-quiet" href="{% url 'portal_hours_report' %}">Open</a>
+</li></ul></div>
 <h2 class="section-title">Other reports</h2>
 <div class="canned-grid">
   {% for c in canned %}

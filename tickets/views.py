@@ -6,7 +6,7 @@ from decimal import Decimal
 from django.conf import settings
 from django.contrib import messages
 from django.contrib.auth.decorators import login_required
-from django.db.models import Sum
+from django.db.models import Q, Sum
 from django.http import Http404
 from django.shortcuts import get_object_or_404, redirect, render
 from django.urls import reverse
@@ -100,6 +100,8 @@ def ticket_detail(request, pk):
         action = request.POST.get("action")
         if action in ("add_note", "close", "reopen") and not _can_log_work(user):
             raise Http404  # clients can comment, not log time or change status
+        if action in ("set_billability", "reassign") and not user.is_operator:
+            raise Http404  # billing click + customer move are operator-only
         if action == "add_note":
             form = WorkNoteForm(request.POST)
             if form.is_valid():
@@ -121,6 +123,28 @@ def ticket_detail(request, pk):
             item.close()
         elif action == "reopen":
             item.reopen()
+        elif action == "set_billability":
+            value = request.POST.get("value", "")
+            if value in dict(Item.Billability.choices) and value != (item.billing_override or ""):
+                item.billing_override = value
+                item.save(update_fields=["billing_override", "updated_at"])
+                AuditEvent.objects.create(
+                    action="ticket_billability_set", user=user, client=item.client,
+                    detail={"item_id": item.id, "ticket_number": item.ticket_number,
+                            "value": value or "auto"})
+                messages.success(request, f"Billing for {item.ticket_number} set to "
+                                          f"{item.get_billing_override_display()}.")
+        elif action == "reassign":
+            target = Client.objects.filter(pk=request.POST.get("client")).first()
+            if target and target.pk != item.client_id:
+                old = item.client
+                item.client = target
+                item.save(update_fields=["client", "updated_at"])
+                AuditEvent.objects.create(
+                    action="ticket_reassigned", user=user, client=target,
+                    detail={"item_id": item.id, "ticket_number": item.ticket_number,
+                            "from_client": old.id, "to_client": target.id, "via": "ticket page"})
+                messages.success(request, f"{item.ticket_number} moved from {old.name} to {target.name}.")
         return redirect("tickets:detail", pk=item.pk)
 
     # Merge work notes + comments into one chronological history.
@@ -130,12 +154,25 @@ def ticket_detail(request, pk):
     history += [{"kind": "comment", "obj": c, "when": c.created_at} for c in _visible_comments(user, item)]
     history.sort(key=lambda e: e["when"])
 
+    # Per-ticket billing picture (operator sees it; drives the billable click).
+    notes = list(item.work_notes.all())
+    verdicts = [(n, billing.note_verdict(n)) for n in notes]
+    billable_hours = sum((n.hours for n, v in verdicts if v == billing.BILLABLE), Decimal("0"))
+    nonbillable_hours = sum((n.hours for n, v in verdicts if v != billing.BILLABLE), Decimal("0"))
+    rate = item.client.hourly_rate if item.client.billing_mode == Client.BillingMode.HOURLY else None
     return render(request, "tickets/ticket_detail.html", {
         "item": item,
         "history": history,
         "work_form": WorkNoteForm(),
         "comment_form": CommentForm(),
         "can_log_work": _can_log_work(user),
+        "clients": Client.objects.all() if user.is_operator else None,
+        "billability_choices": Item.Billability.choices,
+        "verdicts": verdicts,
+        "billable_hours": billable_hours,
+        "nonbillable_hours": nonbillable_hours,
+        "ticket_amount": (billable_hours * rate).quantize(Decimal("0.01")) if rate else None,
+        "rate": rate,
     })
 
 
@@ -622,3 +659,62 @@ def settings_view(request):
 def connection_engine():
     from django.db import connection
     return "Postgres" if connection.vendor == "postgresql" else connection.vendor.capitalize()
+
+
+@login_required
+def hours_report(request):
+    """Hours worked report — per ticket: hours, billable/non-billable, $ and the notes.
+
+    Visible to operators (all clients, filterable) and to client users (their own
+    tickets only — Mark, 2026-12-22: clients must be able to see what was worked,
+    whether it is billable, and what happened).
+    """
+    user = request.user
+    today = timezone.localdate()
+    try:
+        start = date.fromisoformat(request.GET.get("from") or today.replace(day=1).isoformat())
+        end = date.fromisoformat(request.GET.get("to") or today.isoformat())
+    except ValueError:
+        messages.error(request, "Dates must be YYYY-MM-DD.")
+        start, end = today.replace(day=1), today
+    if end < start:
+        start, end = end, start
+    client_id = request.GET.get("client") if user.is_operator else None
+    rep = reports.hours_report(user, start, end, client_id)
+    return render(request, "tickets/hours_report.html", {
+        "rep": rep,
+        "start": start,
+        "end": end,
+        "client_id": client_id,
+        "clients": Client.objects.all() if user.is_operator else None,
+        "today": today,
+    })
+
+
+@login_required
+def search(request):
+    """Top-bar search: ticket number, title, description, customer, note/comment text."""
+    q = (request.GET.get("q") or "").strip()
+    tickets, notes, comments = [], [], []
+    if q:
+        scope = Item.objects.for_user(request.user).select_related("client")
+        tickets = list(scope.filter(
+            Q(ticket_number__icontains=q) | Q(title__icontains=q)
+            | Q(description__icontains=q) | Q(client__name__icontains=q)
+        ).order_by("-updated_at")[:40])
+
+        # Clients don't get internal work-note text in search (the hours report is the
+        # place they see notes); they do get their own human comments.
+        if request.user.is_client_user:
+            note_qs = WorkNote.objects.none()
+            comment_qs = Comment.objects.filter(item__in=scope, body__icontains=q,
+                                                source=Comment.Source.HUMAN)
+        else:
+            note_qs = WorkNote.objects.filter(item__in=scope, body__icontains=q)
+            comment_qs = Comment.objects.filter(item__in=scope, body__icontains=q)
+        notes = list(note_qs.select_related("item").order_by("-created_at")[:40])
+        comments = list(comment_qs.select_related("item").order_by("-created_at")[:40])
+    return render(request, "tickets/search.html", {
+        "q": q, "tickets": tickets, "notes": notes, "comments": comments,
+        "total": len(tickets) + len(notes) + len(comments),
+    })
