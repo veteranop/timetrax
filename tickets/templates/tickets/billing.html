@@ -26,30 +26,36 @@
 <h2 class="section-title">Unbilled hourly work</h2>
 <div class="panel table-wrap">
   <table class="grid">
-    <thead><tr><th scope="col">Hourly client</th><th scope="col" class="r">Unbilled hours</th><th scope="col" class="r">Rate</th><th scope="col" class="r">Amount</th><th scope="col" class="r">Draft invoice</th></tr></thead>
+    <thead><tr><th scope="col">Hourly client</th><th scope="col" class="r">Unbilled hours</th><th scope="col" class="r">Billable</th><th scope="col">Non-billable (not invoiced)</th><th scope="col" class="r">Rate</th><th scope="col" class="r">Amount</th><th scope="col" class="r">Draft invoice</th><th scope="col">Review</th></tr></thead>
     <tbody>
       {% for p in previews %}
       <tr>
         <td><b>{{ p.client.name }}</b>{% if p.client.stripe_customer_id %} <span class="meta">linked to Stripe</span>{% endif %}</td>
         <td class="r num">{{ p.hours|floatformat:"-2" }}</td>
+        <td class="r num"><b>{{ p.billable_hours|floatformat:"-2" }}</b></td>
+        <td>
+          {% for v in p.skipped.values %}<span class="tag">{{ v.label }} · {{ v.hours|floatformat:"-2" }}h</span>{% endfor %}
+          {% if not p.skipped %}<span class="meta">—</span>{% endif %}
+        </td>
         <td class="r num">{% if p.has_rate %}${{ p.rate }}{% else %}<span class="meta">No rate set</span>{% endif %}</td>
         <td class="r num">${{ p.amount }}</td>
         <td class="r">
-          {% if p.note_count and p.has_rate %}
+          {% if p.billable_count and p.has_rate %}
           <form method="post" action="{% url 'tickets:create_invoice' %}">{% csrf_token %}
             <input type="hidden" name="client" value="{{ p.client.id }}"><input type="hidden" name="year" value="{{ year }}"><input type="hidden" name="month" value="{{ month }}">
-            <button class="btn" type="submit" onclick="return confirm('Create a draft Stripe invoice for {{ p.client.name }}: {{ p.hours }} h, ${{ p.amount }}?\n\nNothing is sent. You review it in Stripe first.')">Create draft</button>
+            <button class="btn" type="submit" onclick="return confirm('Create a draft Stripe invoice for {{ p.client.name }}: {{ p.billable_hours|floatformat:'-2' }} billable h, ${{ p.amount }}?\n\nNon-billable hours are excluded automatically. Nothing is sent — you review it in Stripe first.')">Create draft</button>
           </form>
-          {% else %}<span class="meta">Nothing to bill</span>{% endif %}
+          {% else %}<span class="meta">Nothing billable</span>{% endif %}
         </td>
+        <td><a class="btn btn-quiet" href="{% url 'tickets:billing_review' %}?client={{ p.client.id }}&year={{ year }}&month={{ month }}">Review</a></td>
       </tr>
       {% empty %}
-      <tr><td colspan="5" class="empty"><p>No hourly clients yet.</p><p><a class="btn btn-quiet" href="/admin/tickets/client/">Add a client with an hourly rate</a></p></td></tr>
+      <tr><td colspan="8" class="empty"><p>No hourly clients yet.</p><p><a class="btn btn-quiet" href="/admin/tickets/client/">Add a client with an hourly rate</a></p></td></tr>
       {% endfor %}
     </tbody>
   </table>
 </div>
-<p class="meta" style="margin-top:8px">Drafts are never sent automatically. Subscription and retainer clients are billed by Stripe and listed below for reference.</p>
+<p class="meta" style="margin-top:8px">Drafts are never sent automatically. Only <b>billable</b> hours are invoiced — StudioFire, vendor tooling, pre-signature and clock-stopped time is excluded. Use <b>Review</b> to see each entry's verdict and to move a ticket to the right client. Subscription and retainer clients are billed by Stripe and listed below for reference.</p>
 
 {% if sub_previews %}
 <h2 class="section-title">On subscription</h2>

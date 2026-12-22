@@ -13,7 +13,7 @@ from django.http import JsonResponse
 from django.views.decorators.csrf import csrf_exempt
 from django.views.decorators.http import require_http_methods
 
-from .models import Client, Comment, Item, User
+from .models import AuditEvent, Client, Comment, Item, User
 
 
 # ── Auth ────────────────────────────────────────────────────────────────────
@@ -186,6 +186,17 @@ def ticket_detail(request, pk):
             item.status = body["status"]
     if "assignee" in body:
         item.assignee = User.objects.filter(username=body["assignee"]).first()
+    if "client_id" in body:
+        target = Client.objects.filter(id=body["client_id"]).first()
+        if not target:
+            return JsonResponse({"error": "client_id must exist"}, status=400)
+        if target.pk != item.client_id:
+            AuditEvent.objects.create(
+                action="ticket_reassigned", client=target,
+                detail={"item_id": item.id, "ticket_number": item.ticket_number,
+                        "from_client": item.client_id, "to_client": target.id, "via": "api"},
+            )
+            item.client = target
     item.save()
     return JsonResponse(_item_json(item))
 

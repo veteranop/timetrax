@@ -71,7 +71,7 @@ def spec():
                         "responses": {"200": _json(_one("#/components/schemas/Ticket")), "401": _ERR, "404": _ERR}},
                 "patch": {
                     "operationId": "updateTicket",
-                    "summary": "Update title, description, priority, assignee, or open/close the ticket",
+                    "summary": "Update title, description, priority, assignee, client, or open/close the ticket",
                     "requestBody": {"required": True, **_json({"$ref": "#/components/schemas/TicketUpdate"})},
                     "responses": {"200": _json(_one("#/components/schemas/Ticket")), "400": _ERR, "401": _ERR, "404": _ERR},
                 },
@@ -157,7 +157,8 @@ def spec():
                     "assignee": {"type": "string", "description": "Username"}, "created_by": {"type": "string", "description": "Username"}}},
                 "TicketUpdate": {"type": "object", "additionalProperties": False, "properties": {
                     "title": {"type": "string"}, "description": {"type": "string"}, "priority": {"enum": ["H", "M", "L"]},
-                    "status": {"enum": ["open", "closed"]}, "assignee": {"type": ["string", "null"]}}},
+                    "status": {"enum": ["open", "closed"]}, "assignee": {"type": ["string", "null"]},
+                    "client_id": {"type": "integer", "description": "Move the ticket to another client"}}},
                 "Comment": {"type": "object", "properties": {
                     "id": {"type": "integer"}, "ticket_id": {"type": "integer"}, "body": {"type": "string"},
                     "source": {"enum": ["human", "hermes", "system"]}, "author": {"type": ["string", "null"]},

@@ -198,7 +198,7 @@
       },
       "patch": {
         "operationId": "updateTicket",
-        "summary": "Update title, description, priority, assignee, or open/close the ticket",
+        "summary": "Update title, description, priority, assignee, client, or open/close the ticket",
         "requestBody": {
           "required": true,
           "content": {
@@ -1076,6 +1076,10 @@
               "string",
               "null"
             ]
+          },
+          "client_id": {
+            "type": "integer",
+            "description": "Move the ticket to another client"
           }
         }
       },

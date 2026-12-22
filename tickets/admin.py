@@ -4,6 +4,7 @@ from django.utils import timezone
 from django.utils.html import format_html
 
 from .models import AuditEvent, PatchBatch, Client, Comment, Invoice, Item, User, WorkNote
+from . import billing
 
 
 def _status_badge(status, label):
@@ -63,6 +64,7 @@ class CommentInline(admin.TabularInline):
 @admin.register(Item)
 class ItemAdmin(admin.ModelAdmin):
     list_display = ("ticket_number", "priority", "title", "client", "status_flag", "assignee", "total_hours", "updated_at")
+    list_editable = ("client",)   # quick fix for a ticket filed under the wrong client
     list_filter = ("priority", "status", "client")
     search_fields = ("ticket_number", "title", "description")
     autocomplete_fields = ("client", "related")
@@ -119,8 +121,15 @@ class ItemAdmin(admin.ModelAdmin):
 
 @admin.register(WorkNote)
 class WorkNoteAdmin(admin.ModelAdmin):
-    list_display = ("item", "hours", "author", "created_at")
+    list_display = ("item", "hours", "billability", "author", "created_at")
+    list_select_related = ("item",)
     search_fields = ("body",)
+
+    @admin.display(description="Billability")
+    def billability(self, obj):
+        from . import billing_rules as br
+        v = br.billability(obj.item.title, obj.created_at, obj.body, obj.hours)
+        return billing.VERDICT_LABELS.get(v, v)
 
 
 @admin.register(Comment)
