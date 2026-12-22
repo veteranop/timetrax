@@ -199,6 +199,29 @@ def portal_service_report(request, year, month):
     })
 
 
+@portal_login_required
+def portal_hours_report(request):
+    """Client-visible hours report: tickets worked, billable flag, $ amount, notes.
+
+    Mark, 2026-12-22: clients must be able to see what tickets were worked, whether
+    they are billable, and the notes of what happened. Scoped to the signed-in
+    client's own tickets by reports.hours_report (Item.objects.for_user).
+    """
+    today = timezone.localdate()
+    try:
+        start = date.fromisoformat(request.GET.get("from") or today.replace(day=1).isoformat())
+        end = date.fromisoformat(request.GET.get("to") or today.isoformat())
+    except ValueError:
+        messages.error(request, "Dates must be YYYY-MM-DD.")
+        start, end = today.replace(day=1), today
+    if end < start:
+        start, end = end, start
+    rep = reports.hours_report(request.user, start, end)
+    return render(request, "tickets/portal/hours_report.html", {
+        "rep": rep, "start": start, "end": end, "today": today,
+    })
+
+
 class _Echo:
     def write(self, value):
         return value

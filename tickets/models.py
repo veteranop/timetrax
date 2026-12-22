@@ -170,6 +170,22 @@ class Item(models.Model):
     # Obsidian-style backlinks: any item can relate to any other.
     related = models.ManyToManyField("self", blank=True)
 
+    # Operator override for billing classification (Mark, 2026-12-22: "click the
+    # billable/non-billable"). Blank = classify each worknote with billing_rules
+    # (StudioFire free, VENDOR TOOLING, pre-signature, clock stop…). Set here, the
+    # whole ticket's time follows the click — a chatter ticket that took no action,
+    # or a job that turned out to be billable after all.
+    class Billability(models.TextChoices):
+        AUTO = "", "Auto (rules)"
+        BILLABLE = "billable", "Billable"
+        NON_BILLABLE = "non_billable", "Non-billable"
+
+    billing_override = models.CharField(
+        max_length=16, choices=Billability.choices, blank=True, default="",
+        help_text="Operator override: force this ticket's time billable or non-billable. "
+                  "Blank = let billing_rules classify each note.",
+    )
+
     created_at = models.DateTimeField(auto_now_add=True)
     updated_at = models.DateTimeField(auto_now=True)
     closed_at = models.DateTimeField(null=True, blank=True)

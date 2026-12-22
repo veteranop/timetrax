@@ -1,0 +1,66 @@
+{% extends "tickets/base.html" %}
+{% block title %}Search – TimeTrax{% endblock %}
+{% block heading %}Search{% endblock %}
+{% block subheading %}{% if q %}<p class="sub">{{ total }} result{{ total|pluralize }} for “{{ q }}”</p>{% else %}<p class="sub">Ticket numbers, titles, notes, comments and customers</p>{% endif %}{% endblock %}
+{% block content %}
+{% if not q %}
+<div class="panel"><div class="empty"><p>Type in the search box above to hunt for a ticket number, a topic, a customer, or words inside a note or a comment.</p></div></div>
+{% elif not total %}
+<div class="panel"><div class="empty"><p>Nothing matched “{{ q }}”. Try a shorter phrase or a ticket number.</p></div></div>
+{% else %}
+
+{% if tickets %}
+<h2 class="section-title">Tickets ({{ tickets|length }})</h2>
+<div class="panel table-wrap">
+  <table class="grid">
+    <thead><tr><th scope="col">Ticket</th><th scope="col">Customer</th><th scope="col">Status</th><th scope="col">Updated</th></tr></thead>
+    <tbody>
+      {% for t in tickets %}
+      <tr>
+        <td>{% if t.ticket_number %}<b>{{ t.ticket_number }}</b>{% endif %} · <a href="{% url 'tickets:detail' t.pk %}">{{ t.title }}</a>{% if t.description %}<div class="meta">{{ t.description|truncatechars:140 }}</div>{% endif %}</td>
+        <td>{{ t.client.name }}</td>
+        <td><span class="status {{ t.status }}">{{ t.get_status_display }}</span></td>
+        <td class="meta nowrap">{{ t.updated_at|date:"M j, Y" }}</td>
+      </tr>
+      {% endfor %}
+    </tbody>
+  </table>
+</div>
+{% endif %}
+
+{% if notes %}
+<h2 class="section-title">Work notes ({{ notes|length }})</h2>
+<div class="panel">
+  <ul class="list">
+    {% for n in notes %}
+    <li>
+      <div>
+        <a class="what" href="{% url 'tickets:detail' n.item.pk %}">{{ n.item.ticket_number }} · {{ n.item.title }}</a>
+        <div class="when">{{ n.created_at|date:"M j, g:i a" }} · {{ n.hours }} h</div>
+        <div>{{ n.body|truncatechars:260 }}</div>
+      </div>
+    </li>
+    {% endfor %}
+  </ul>
+</div>
+{% endif %}
+
+{% if comments %}
+<h2 class="section-title">Comments ({{ comments|length }})</h2>
+<div class="panel">
+  <ul class="list">
+    {% for c in comments %}
+    <li>
+      <div>
+        <a class="what" href="{% url 'tickets:detail' c.item.pk %}">{{ c.item.ticket_number }} · {{ c.item.title }}</a>
+        <div class="when">{{ c.created_at|date:"M j, g:i a" }}{% if c.author %} · {{ c.author }}{% endif %}</div>
+        <div>{{ c.body|truncatechars:260 }}</div>
+      </div>
+    </li>
+    {% endfor %}
+  </ul>
+</div>
+{% endif %}
+
+{% endif %}
+{% endblock %}

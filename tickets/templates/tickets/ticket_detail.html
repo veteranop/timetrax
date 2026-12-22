@@ -3,6 +3,7 @@
 {% block heading %}{{ item.client.name }}{% endblock %}
 {% block subheading %}<p class="sub">Opened {{ item.created_at|date:"M j, Y" }}{% if item.created_by %} by {{ item.created_by }}{% endif %}</p>{% endblock %}
 {% block actions %}
+<button class="btn btn-quiet no-print" type="button" onclick="window.print()" title="Print this ticket with all its notes"><svg><use href="#i-download"/></svg>Print</button>
 {% if can_log_work %}<form method="post">{% csrf_token %}
   {% if item.status == 'open' %}
     <button class="btn btn-danger" name="action" value="close"><svg><use href="#i-check"/></svg>Close ticket</button>
@@ -24,7 +25,7 @@
 
 <div class="detail">
   <div>
-    <section class="panel composer" aria-label="Add to this ticket">
+    <section class="panel composer no-print" aria-label="Add to this ticket">
       {% if can_log_work %}<input type="radio" name="composer-mode" id="mode-work" checked>{% endif %}
       <input type="radio" name="composer-mode" id="mode-comment" {% if not can_log_work %}checked{% endif %}>
       <div class="composer-tabs">
@@ -92,8 +93,35 @@
     <dl class="facts">
       <div class="fact"><dt>Status</dt><dd><span class="status {{ item.status }}">{{ item.get_status_display }}</span></dd></div>
       <div class="fact"><dt>Priority</dt><dd><span class="pri {{ item.priority }}">{{ item.get_priority_display }}</span></dd></div>
-      <div class="fact"><dt>Customer</dt><dd>{{ item.client.name }}</dd></div>
-      {% if not user.is_client_user %}<div class="fact"><dt>Billing</dt><dd>{{ item.client.get_billing_mode_display }}</dd></div>{% endif %}
+      <div class="fact"><dt>Customer</dt><dd>{{ item.client.name }}
+        {% if user.is_operator and clients %}
+        <form method="post" class="no-print" style="margin-top:8px;display:flex;gap:6px;flex-wrap:wrap">{% csrf_token %}
+          <input type="hidden" name="action" value="reassign">
+          <label class="sr-only" for="reassign-client">Move to another customer</label>
+          <select id="reassign-client" name="client" style="width:auto">
+            {% for c in clients %}<option value="{{ c.id }}" {% if c.id == item.client_id %}selected{% endif %}>{{ c.name }}</option>{% endfor %}
+          </select>
+          <button class="btn btn-quiet" type="submit" onclick="return confirm('Move {{ item.ticket_number }} to the selected customer?')">Move</button>
+        </form>
+        {% endif %}
+      </dd></div>
+      {% if user.is_operator %}
+      <div class="fact"><dt>Billable?</dt><dd>
+        <div class="pill-row no-print">
+          <form method="post" style="display:inline">{% csrf_token %}
+            <input type="hidden" name="action" value="set_billability">
+            {% for value, label in billability_choices %}
+            <button class="bill-pill{% if item.billing_override == value %} on{% endif %}" type="submit" name="value" value="{{ value }}">{{ label }}</button>
+            {% endfor %}
+          </form>
+        </div>
+        <div class="meta" style="margin-top:6px">
+          {{ billable_hours|floatformat:"-2" }} h billable{% if rate %} @ ${{ rate }}/hr = <b>${{ ticket_amount }}</b>{% endif %}{% if nonbillable_hours %} · {{ nonbillable_hours|floatformat:"-2" }} h non-billable{% endif %}
+        </div>
+      </dd></div>
+      {% elif not user.is_client_user %}
+      <div class="fact"><dt>Billing</dt><dd>{{ item.client.get_billing_mode_display }}</dd></div>
+      {% endif %}
       <div class="fact"><dt>Assignee</dt><dd>{{ item.assignee|default:"Unassigned" }}</dd></div>
       <div class="fact"><dt>Last update</dt><dd>{{ item.updated_at|date:"M j, g:i a" }}</dd></div>
       {% if item.closed_at %}<div class="fact"><dt>Closed</dt><dd>{{ item.closed_at|date:"M j, g:i a" }}</dd></div>{% endif %}

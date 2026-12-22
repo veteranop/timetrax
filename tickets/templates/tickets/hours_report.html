@@ -1,0 +1,69 @@
+{% extends "tickets/base.html" %}
+{% block title %}Hours worked – TimeTrax{% endblock %}
+{% block heading %}Hours worked{% endblock %}
+{% block subheading %}<p class="sub">{{ start|date:"M j, Y" }} – {{ end|date:"M j, Y" }}{% if rep.client %} · {{ rep.client.name }}{% endif %}</p>{% endblock %}
+{% block actions %}
+<form method="get" class="form-actions no-print">
+  {% if clients %}
+  <label class="sr-only" for="h-client">Customer</label>
+  <select id="h-client" name="client" onchange="this.form.submit()" style="width:auto">
+    <option value="">All customers</option>
+    {% for c in clients %}<option value="{{ c.id }}" {% if client_id == c.id|stringformat:'s' %}selected{% endif %}>{{ c.name }}</option>{% endfor %}
+  </select>
+  {% endif %}
+  <label class="sr-only" for="h-from">From</label>
+  <input id="h-from" type="date" name="from" value="{{ start|date:'Y-m-d' }}" style="width:auto">
+  <label class="sr-only" for="h-to">To</label>
+  <input id="h-to" type="date" name="to" value="{{ end|date:'Y-m-d' }}" style="width:auto">
+  <button class="btn btn-quiet" type="submit">Show</button>
+</form>
+<button class="btn btn-quiet no-print" type="button" onclick="window.print()"><svg><use href="#i-download"/></svg>Print</button>
+{% endblock %}
+{% block content %}
+<section class="board" aria-label="Period totals">
+  <div class="board-cell"><div class="board-val">{{ rep.total_hours|floatformat:"-2" }}</div><div class="board-label">Hours worked</div></div>
+  <div class="board-cell"><div class="board-val">{{ rep.billable_hours|floatformat:"-2" }}</div><div class="board-label">Billable</div></div>
+  <div class="board-cell"><div class="board-val">{{ rep.nonbillable_hours|floatformat:"-2" }}</div><div class="board-label">Non-billable</div></div>
+  <div class="board-cell"><div class="board-val">{% if rep.has_amount %}${{ rep.total_amount }}{% else %}–{% endif %}</div><div class="board-label">Billable amount</div></div>
+</section>
+
+{% if not rep.rows %}
+<div class="panel"><div class="empty"><p>No time was logged in this period.</p></div></div>
+{% endif %}
+
+{% for r in rep.rows %}
+<section class="panel" style="margin-bottom:16px">
+  <div class="panel-head">
+    <h2>
+      {% if r.item.ticket_number %}<span class="tid tid-sm"><span class="tid-bar {{ r.item.priority }}"></span><span class="tid-num">{{ r.item.ticket_number }}</span></span>{% endif %}
+      <a href="{% url 'tickets:detail' r.item.pk %}">{{ r.item.title }}</a>
+    </h2>
+    <span class="hint">
+      {{ r.hours|floatformat:"-2" }} h
+      · {{ r.billable_hours|floatformat:"-2" }} h billable
+      {% if r.amount is not None %} · <b>${{ r.amount }}</b>{% endif %}
+    </span>
+  </div>
+  <div class="table-wrap">
+    <table class="grid">
+      <thead><tr><th scope="col">When</th>{% if rep.show_internal %}<th scope="col">Who</th>{% endif %}<th scope="col">What happened</th><th scope="col" class="r">Hours</th><th scope="col">Billable</th></tr></thead>
+      <tbody>
+        {% for e in r.notes %}
+        <tr>
+          <td class="nowrap meta">{{ e.note.created_at|date:"M j, g:i a" }}</td>
+          {% if rep.show_internal %}<td class="meta">{{ e.note.author|default:"—" }}</td>{% endif %}
+          <td>{{ e.note.body|linebreaksbr }}</td>
+          <td class="r num">{{ e.note.hours|floatformat:"-2" }}</td>
+          <td><span class="tag {% if e.billable %}live{% else %}test{% endif %}">{{ e.label }}</span></td>
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+</section>
+{% endfor %}
+
+{% if rep.rows %}
+<p class="meta" style="margin-top:8px">Billable amounts use the customer's hourly rate; contract/retainer customers show no per-ticket amount. Non-billable time is tracked but not invoiced.</p>
+{% endif %}
+{% endblock %}

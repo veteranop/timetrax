@@ -38,12 +38,23 @@ VERDICT_LABELS = {
     "vendor_tooling": "Vendor tooling",
     "out_of_scope": "Out of scope / clock stopped",
     "pre_signature": "Pre-signature",
+    "manual_nonbillable": "Marked non-billable",
 }
 BILLABLE = "billable"
 
 
 def note_verdict(note) -> str:
-    """One verdict for a worknote, from the single rules module."""
+    """One verdict for a worknote: the operator's per-ticket click, else billing_rules.
+
+    Item.billing_override (set from the ticket page) wins over the automatic
+    classification: "non_billable" parks a chatter ticket that took no action,
+    "billable" bills a job the rules would otherwise exclude. Blank = rules.
+    """
+    override = getattr(note.item, "billing_override", "") or ""
+    if override == "billable":
+        return "billable"
+    if override == "non_billable":
+        return "manual_nonbillable"
     return br.billability(note.item.title, note.created_at, note.body, note.hours)
 
 

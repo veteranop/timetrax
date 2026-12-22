@@ -5,6 +5,7 @@
 <span class="tid tid-lg" style="margin-top:14px"><span class="tid-bar {{ item.priority }}"></span><span class="tid-num">{{ item.ticket_number }}</span></span>
 <h1 style="margin-top:12px">{{ item.title }}</h1>
 <p class="meta meta-row" style="margin-top:6px"><span class="status {{ item.status }}">{% if item.status == 'closed' %}Resolved {{ item.closed_at|date:"M j, Y" }}{% else %}Open{% endif %}</span> <span>Opened {{ item.created_at|date:"M j, Y" }}{% if item.created_by %} by {{ item.created_by.get_full_name|default:item.created_by }}{% endif %}</span></p>
+<p class="no-print"><button class="btn btn-quiet" type="button" onclick="window.print()">Print this request</button></p>
 {% if item.description %}<div class="panel panel-body" style="margin-top:16px"><p>{{ item.description|linebreaksbr }}</p></div>{% endif %}
 
 <h2 class="section-title">Conversation</h2>
