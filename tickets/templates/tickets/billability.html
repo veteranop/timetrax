@@ -1,0 +1,82 @@
+{% extends "tickets/base.html" %}
+{% block title %}Billability review – TimeTrax{% endblock %}
+{% block heading %}Billability review{% endblock %}
+{% block subheading %}<p class="sub">{{ month_name }} {{ year }}{% if client %} · {{ client.name }}{% endif %}</p>{% endblock %}
+{% block actions %}
+<form method="get" class="form-actions">
+  <label class="sr-only" for="r-client">Client</label>
+  <select id="r-client" name="client" onchange="this.form.submit()" style="width:auto">
+    <option value="">Choose a client…</option>
+    {% for c in clients %}<option value="{{ c.id }}" {% if client and c.id == client.id %}selected{% endif %}>{{ c.name }}</option>{% endfor %}
+  </select>
+  <label class="sr-only" for="r-month">Month</label>
+  <select id="r-month" name="month" onchange="this.form.submit()" style="width:auto">
+    {% for m, label in months %}<option value="{{ m }}" {% if m == month %}selected{% endif %}>{{ label }}</option>{% endfor %}
+  </select>
+  <label class="sr-only" for="r-year">Year</label>
+  <select id="r-year" name="year" onchange="this.form.submit()" style="width:auto">
+    {% for y in years %}<option value="{{ y }}" {% if y == year %}selected{% endif %}>{{ y }}</option>{% endfor %}
+  </select>
+  <noscript><button class="btn btn-quiet" type="submit">Show</button></noscript>
+</form>
+<a class="btn btn-quiet" href="{% url 'tickets:billing' %}?year={{ year }}&month={{ month }}">Back to billing</a>
+{% endblock %}
+{% block content %}
+{% if not client %}
+<div class="panel" style="padding:22px">
+  <p>Pick a client above to see every unbilled entry for the month with its billable / non-billable verdict.</p>
+</div>
+{% else %}
+<div class="panel table-wrap">
+  <table class="grid">
+    <thead><tr><th scope="col">Bucket</th><th scope="col" class="r">Hours</th></tr></thead>
+    <tbody>
+      {% for v in verdict_rows %}
+      <tr><td>{{ v.label }}</td><td class="r num">{{ v.hours|floatformat:"-2" }}</td></tr>
+      {% empty %}
+      <tr><td colspan="2" class="empty"><p>No unbilled entries for {{ client.name }} in {{ month_name }} {{ year }}.</p></td></tr>
+      {% endfor %}
+    </tbody>
+  </table>
+</div>
+<p class="meta" style="margin-top:8px">Only <b>Billable</b> hours go on an invoice. If a ticket sits under the wrong client, move it with the <b>Move to</b> control — the entry follows the ticket to its new client.</p>
+
+{% if rows %}
+<h2 class="section-title">{{ ticket_count }} ticket{{ ticket_count|pluralize }} with unbilled time</h2>
+<div class="panel table-wrap">
+  <table class="grid">
+    <thead><tr><th scope="col">Ticket</th><th scope="col" class="r">Hours</th><th scope="col" class="r">Billable</th><th scope="col">Verdicts</th><th scope="col">Move to client</th></tr></thead>
+    <tbody>
+      {% for r in rows %}
+      <tr>
+        <td>
+          <b>{{ r.item.ticket_number|default:r.item.id }}</b> · {{ r.item.title|truncatechars:78 }}
+          <details style="margin-top:4px"><summary class="meta">{{ r.entries|length }} entr{{ r.entries|length|pluralize:"y,ies" }} · {{ r.hours|floatformat:"-2" }}h</summary>
+            {% for e in r.entries %}
+            <div style="font-size:12px;margin:6px 0;padding-left:8px;border-left:3px solid {% if e.verdict == 'billable' %}var(--ok,#2e7d32){% else %}var(--muted,#999){% endif %}">
+              <span class="meta">{{ e.note.created_at|date:"M j, g:i a" }} · {{ e.note.hours }}h · {{ e.label }}</span><br>{{ e.note.body|truncatechars:200 }}
+            </div>
+            {% endfor %}
+          </details>
+        </td>
+        <td class="r num">{{ r.hours|floatformat:"-2" }}</td>
+        <td class="r num">{{ r.billable_hours|floatformat:"-2" }}</td>
+        <td>{% for v in r.verdicts %}<span class="tag">{{ v.label }}</span>{% if not forloop.last %} {% endif %}{% endfor %}</td>
+        <td>
+          <form method="post" action="{% url 'tickets:ticket_reassign' r.item.id %}" class="form-actions" style="margin:0">
+            {% csrf_token %}
+            <input type="hidden" name="return" value="?client={{ client.id }}&year={{ year }}&month={{ month }}">
+            <select name="client" style="width:auto">
+              {% for c in clients %}<option value="{{ c.id }}" {% if c.id == client.id %}selected{% endif %}>{{ c.name }}</option>{% endfor %}
+            </select>
+            <button class="btn btn-quiet" type="submit" onclick="return confirm('Move {{ r.item.ticket_number }} to the selected client?')">Move</button>
+          </form>
+        </td>
+      </tr>
+      {% endfor %}
+    </tbody>
+  </table>
+</div>
+{% endif %}
+{% endif %}
+{% endblock %}

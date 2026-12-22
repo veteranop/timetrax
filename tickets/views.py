@@ -1,6 +1,7 @@
 import calendar
 import os
 from datetime import date, datetime, timedelta
+from decimal import Decimal
 
 from django.conf import settings
 from django.contrib import messages
@@ -18,7 +19,8 @@ from django.http import StreamingHttpResponse
 
 from . import canned, reports
 from .forms import BackupLocationForm, CommentForm, SiteSettingsForm, TicketForm, WorkNoteForm
-from .models import BackupLocation, BackupRun, Client, Comment, Invoice, Item, SiteSettings, User, WorkNote
+from .models import (AuditEvent, BackupLocation, BackupRun, Client, Comment, Invoice, Item,
+                     SiteSettings, User, WorkNote)
 
 
 # ── Tenant boundary helpers ──────────────────────────────────────────────────
@@ -259,10 +261,14 @@ def create_invoice(request):
 
     try:
         inv = billing.create_draft_invoice(client, period_start, period_end, user=request.user)
+        skipped = getattr(inv, "skipped_note_count", 0)
+        extra = (f" {skipped} non-billable entr{'y' if skipped == 1 else 'ies'} "
+                 f"({getattr(inv, 'skipped_hours', 0)}h) were left off the invoice."
+                 if skipped else "")
         messages.success(
             request,
             f"Draft invoice created for {client}: {inv.total_hours}h · ${inv.amount}. "
-            "Review it in Stripe, then send.",
+            f"Review it in Stripe, then send.{extra}",
         )
     except billing.BillingError as e:
         messages.error(request, str(e))
@@ -270,6 +276,98 @@ def create_invoice(request):
         messages.error(request, f"Stripe error: {e}")
 
     return redirect(f"{reverse('tickets:billing')}?year={year}&month={month}")
+
+
+@login_required
+def billability_review(request):
+    """Per-ticket billable / non-billable review for one client + month.
+
+    Every unbilled worknote is shown with the verdict billing_rules gives it, grouped
+    by ticket, so the operator can see what an invoice WOULD include and why the rest
+    is excluded (StudioFire is free forever, vendor tooling, pre-signature, clock stop).
+    Each row can be moved to the correct client on the spot — wrong-client tickets are
+    the usual cause of a non-billable job showing up in the wrong billing run.
+    """
+    _operator_only(request.user)
+    today = timezone.localdate()
+    year = int(request.GET.get("year", today.year))
+    month = int(request.GET.get("month", today.month))
+    period_start, period_end = _period(year, month)
+    clients = Client.objects.all()
+    client = None
+    if request.GET.get("client"):
+        client = get_object_or_404(Client, pk=request.GET["client"])
+
+    rows, totals, ticket_count = [], {}, 0
+    if client:
+        notes = (
+            WorkNote.objects
+            .filter(item__client=client, invoice__isnull=True,
+                    created_at__date__gte=period_start, created_at__date__lte=period_end)
+            .select_related("item").order_by("item__ticket_number", "created_at")
+        )
+        by_item = {}
+        for n in notes:
+            v = billing.note_verdict(n)
+            by_item.setdefault(n.item, []).append(
+                {"note": n, "verdict": v, "label": billing.VERDICT_LABELS.get(v, v)})
+            totals[v] = totals.get(v, Decimal("0")) + n.hours
+        for item, entries in by_item.items():
+            verdicts = {e["verdict"] for e in entries}
+            rows.append({
+                "item": item,
+                "entries": entries,
+                "hours": sum((e["note"].hours for e in entries), Decimal("0")),
+                "verdicts": [{"key": v, "label": billing.VERDICT_LABELS.get(v, v)}
+                             for v in sorted(verdicts)],
+                "all_billable": verdicts == {billing.BILLABLE},
+                "billable_hours": sum((e["note"].hours for e in entries
+                                       if e["verdict"] == billing.BILLABLE), Decimal("0")),
+            })
+        ticket_count = len(rows)
+
+    verdict_rows = [
+        {"key": v, "label": billing.VERDICT_LABELS.get(v, v), "hours": totals[v]}
+        for v in sorted(totals, key=lambda k: (k != billing.BILLABLE, k))
+    ]
+    return render(request, "tickets/billability.html", {
+        "client": client,
+        "clients": clients,
+        "rows": rows,
+        "verdict_rows": verdict_rows,
+        "ticket_count": ticket_count,
+        "year": year,
+        "month": month,
+        "month_name": period_start.strftime("%B"),
+        "months": [(i, date(2000, i, 1).strftime("%B")) for i in range(1, 13)],
+        "years": range(today.year, today.year - 4, -1),
+        "labels": billing.VERDICT_LABELS,
+    })
+
+
+@login_required
+def reassign_ticket(request, pk):
+    """Move a ticket to a different client (operator-only, POST from the review page)."""
+    _operator_only(request.user)
+    if request.method != "POST":
+        return redirect("tickets:billing_review")
+    item = get_object_or_404(Item, pk=pk)
+    target = get_object_or_404(Client, pk=request.POST.get("client"))
+    if target.pk == item.client_id:
+        messages.info(request, f"{item.ticket_number} is already on {target.name}.")
+    else:
+        old = item.client
+        item.client = target
+        item.save(update_fields=["client", "updated_at"])
+        AuditEvent.objects.create(
+            action="ticket_reassigned", user=request.user, client=target,
+            detail={"item_id": item.id, "ticket_number": item.ticket_number,
+                    "from_client": old.id, "from_client_name": old.name,
+                    "to_client": target.id, "to_client_name": target.name},
+        )
+        messages.success(request, f"{item.ticket_number} moved from {old.name} to {target.name}.")
+    qs = request.POST.get("return") or ""
+    return redirect(f"{reverse('tickets:billing_review')}{qs}")
 
 
 @login_required

@@ -26,7 +26,7 @@ from django.utils import timezone
 from django.views.decorators.csrf import csrf_exempt
 
 from . import canned
-from .models import Client, Comment, Item, PatchBatch, User, WorkNote
+from .models import AuditEvent, Client, Comment, Item, PatchBatch, User, WorkNote
 
 API_VERSION = "1.0.0"
 MAX_LIMIT = 200
@@ -238,10 +238,23 @@ def ticket_detail(request, pk):
     if request.method == "GET":
         return JsonResponse({"data": ticket_json(t)})
     b = request.json
-    allowed = {"title", "description", "priority", "status", "assignee"}
+    allowed = {"title", "description", "priority", "status", "assignee", "client_id"}
     unknown = set(b) - allowed
     if unknown:
         raise ApiError(400, "validation_error", "Unknown fields.", {k: "Not editable." for k in unknown})
+    if "client_id" in b:
+        client = (Client.objects.filter(pk=b["client_id"]).first()
+                  if str(b["client_id"]).isdigit() else None)
+        if not client:
+            raise ApiError(400, "validation_error", "Invalid client.",
+                           {"client_id": "Must be an existing client id."})
+        if client.pk != t.client_id:
+            AuditEvent.objects.create(
+                action="ticket_reassigned", client=client,
+                detail={"item_id": t.id, "ticket_number": t.ticket_number,
+                        "from_client": t.client_id, "to_client": client.pk, "via": "api_v1"},
+            )
+            t.client = client
     if "title" in b:
         if not str(b["title"]).strip():
             raise ApiError(400, "validation_error", "Invalid title.", {"title": "Can't be empty."})

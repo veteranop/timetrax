@@ -69,14 +69,14 @@ class BillingFlowTests(TestCase):
         item = Item.objects.create(title="Fix stream", client=self.hourly, priority="M")
         for h in ("4.00", "3.25", "10.00"):
             WorkNote.objects.create(item=item, author=self.mark, body="work", hours=Decimal(h))
-        self.start, self.end = date(2026, 7, 1), date(2026, 7, 31)
+        self.start, self.end = date(2026, 10, 1), date(2026, 10, 31)
         # WorkNote.created_at is auto_now_add, so the notes above land on "today" and
-        # fall outside the July-2026 billing period for any clock after July 2026 —
-        # these tests used to pass only while the calendar happened to say July.
-        # Backdate them into the period explicitly (auto_now_add ignores values on
-        # create, so update() is the way in).
+        # fall outside the billing period for any clock after that month — backdate them
+        # into the period explicitly (auto_now_add ignores values on create, so update()
+        # is the way in). The month must be AFTER the Drop-in SOW signature (2026-09-16)
+        # or billing_rules classifies every note as pre-signature and refuses to bill.
         WorkNote.objects.update(
-            created_at=timezone.make_aware(datetime(2026, 7, 15, 12, 0))
+            created_at=timezone.make_aware(datetime(2026, 10, 15, 12, 0))
         )
 
     def test_creates_draft_invoice_and_marks_hours(self):
@@ -152,7 +152,7 @@ class BillingFlowTests(TestCase):
         WorkNote.objects.create(item=item, author=self.mark, body="patching", hours=Decimal("2.00"))
 
         self.client.force_login(self.mark)
-        resp = self.client.get("/billing/", {"year": 2026, "month": 7})
+        resp = self.client.get("/billing/", {"year": 2026, "month": 10})
         self.assertContains(resp, "On subscription")
         self.assertContains(resp, "Ascend")           # listed for reference
         self.assertContains(resp, "sub_ABC")          # subscription id surfaced + linked
@@ -161,6 +161,78 @@ class BillingFlowTests(TestCase):
         with mock.patch.object(billing, "stripe", _fake_stripe()):
             with self.assertRaises(billing.BillingError):
                 billing.create_draft_invoice(self.retainer, self.start, self.end, user=self.mark)
+
+    # ── billability classification + reassignment (2026-12-22) ────────────────
+
+    def test_non_billable_notes_are_never_invoiced(self):
+        """StudioFire is free forever; VENDOR TOOLING is VO's own cost."""
+        sf = Item.objects.create(title="StudioFire: playlist report CSV", client=self.hourly, priority="M")
+        WorkNote.objects.create(item=sf, author=self.mark, body="fixed export", hours=Decimal("3.00"))
+        vt = Item.objects.create(title="Stream down", client=self.hourly, priority="H")
+        WorkNote.objects.create(item=vt, author=self.mark, body="VENDOR TOOLING rebuild watchdog",
+                                hours=Decimal("2.00"))
+        WorkNote.objects.update(created_at=timezone.make_aware(datetime(2026, 10, 16, 12, 0)))
+
+        p = billing.preview_client(self.hourly, self.start, self.end)
+        self.assertEqual(p["billable_hours"], Decimal("17.25"))
+        self.assertEqual(p["nonbillable_hours"], Decimal("5.00"))
+        self.assertIn("studiofire", p["skipped"])
+        self.assertIn("vendor_tooling", p["skipped"])
+
+        fake = _fake_stripe()
+        with mock.patch.object(billing, "stripe", fake):
+            inv = billing.create_draft_invoice(self.hourly, self.start, self.end, user=self.mark)
+
+        # only the original 17.25h of "Fix stream" work bills
+        self.assertEqual(inv.total_hours, Decimal("17.25"))
+        self.assertEqual(inv.amount, Decimal("2156.25"))
+        self.assertEqual(inv.skipped_note_count, 2)
+        self.assertEqual(inv.skipped_hours, Decimal("5.00"))
+        # the non-billable notes were NOT stamped invoiced
+        self.assertEqual(WorkNote.objects.filter(invoice=inv).count(), 3)
+        self.assertTrue(WorkNote.objects.filter(item=sf, invoice__isnull=True).exists())
+
+    def test_all_non_billable_period_refuses_to_bill(self):
+        sf = Item.objects.create(title="StudioFire training video", client=self.retainer, priority="M")
+        self.retainer.billing_mode = Client.BillingMode.HOURLY
+        self.retainer.hourly_rate = Decimal("75.00")
+        self.retainer.save()
+        WorkNote.objects.filter(item__client=self.retainer).delete()
+        WorkNote.objects.create(item=sf, author=self.mark, body="narrated", hours=Decimal("3.00"))
+        WorkNote.objects.update(created_at=timezone.make_aware(datetime(2026, 10, 16, 12, 0)))
+        with mock.patch.object(billing, "stripe", _fake_stripe()):
+            with self.assertRaisesMessage(billing.BillingError, "No billable hours"):
+                billing.create_draft_invoice(self.retainer, self.start, self.end, user=self.mark)
+
+    def test_review_page_shows_verdict_and_reassign_moves_ticket(self):
+        sf = Item.objects.create(title="StudioFire: spot rules wiped", client=self.hourly, priority="M")
+        WorkNote.objects.create(item=sf, author=self.mark, body="restored", hours=Decimal("2.00"))
+        WorkNote.objects.update(created_at=timezone.make_aware(datetime(2026, 10, 16, 12, 0)))
+
+        self.client.force_login(self.mark)
+        resp = self.client.get("/billing/review/", {"client": self.hourly.id, "year": 2026, "month": 10})
+        self.assertContains(resp, "StudioFire: spot rules wiped")
+        self.assertContains(resp, "StudioFire (free forever)")
+
+        # move it to the retainer client (VeteranOp in real life)
+        resp = self.client.post(f"/ticket/{sf.id}/reassign/",
+                                {"client": self.retainer.id,
+                                 "return": f"?client={self.hourly.id}&year=2026&month=10"})
+        self.assertEqual(resp.status_code, 302)
+        sf.refresh_from_db()
+        self.assertEqual(sf.client_id, self.retainer.id)
+        from .models import AuditEvent
+        ev = AuditEvent.objects.filter(action="ticket_reassigned").latest("id")
+        self.assertEqual(ev.detail["item_id"], sf.id)
+        self.assertEqual(ev.detail["from_client"], self.hourly.id)
+        self.assertEqual(ev.detail["to_client"], self.retainer.id)
+
+    def test_reassign_is_operator_only(self):
+        cu = User.objects.create_user("cli", password="pw", role=User.Role.CLIENT, client=self.hourly)
+        self.client.force_login(cu)
+        resp = self.client.post(f"/ticket/{Item.objects.first().id}/reassign/", {"client": self.retainer.id})
+        self.assertEqual(resp.status_code, 404)
+        self.assertEqual(self.client.get("/billing/review/").status_code, 404)
 
 
 @override_settings(STRIPE_SECRET_KEY="sk_test_fake")
@@ -585,6 +657,18 @@ class ApiV1Tests(TestCase):
         self.assertIsNotNone(self.j(r)["data"]["closed_at"])
         r = self.post(f"/api/v1/tickets/{self.t.pk}/", {"client_id": 9}, "patch")
         self.assertEqual(r.status_code, 400)
+
+    def test_patch_reassigns_client(self):
+        from .models import AuditEvent, Client
+        other = Client.objects.create(name="Clinic B", billing_mode="hourly", hourly_rate=75)
+        r = self.post(f"/api/v1/tickets/{self.t.pk}/", {"client_id": other.pk}, "patch")
+        self.assertEqual(r.status_code, 200)
+        self.assertEqual(self.j(r)["data"]["client"]["id"], other.pk)
+        self.t.refresh_from_db()
+        self.assertEqual(self.t.client_id, other.pk)
+        ev = AuditEvent.objects.get(action="ticket_reassigned")
+        self.assertEqual(ev.detail["from_client"], self.c.pk)
+        self.assertEqual(ev.detail["to_client"], other.pk)
 
     def test_comments_and_worklog(self):
         r = self.post(f"/api/v1/tickets/{self.t.pk}/comments/", {"body": "triage note"})

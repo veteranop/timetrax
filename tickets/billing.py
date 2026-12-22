@@ -22,10 +22,44 @@ from django.db import transaction
 from django.db.models import Sum
 
 from .models import Client, Invoice, WorkNote, SiteSettings
+from . import billing_rules as br
 
 
 class BillingError(Exception):
     """A user-facing billing problem (show the message; don't 500)."""
+
+
+# billing_rules.billability() verdicts. Only "billable" is invoiced; every other
+# verdict is tracked-but-not-billed (StudioFire is free for the station forever,
+# VENDOR TOOLING is VeteranOp's own cost, pre-signature work predates the SOW).
+VERDICT_LABELS = {
+    "billable": "Billable",
+    "studiofire": "StudioFire (free forever)",
+    "vendor_tooling": "Vendor tooling",
+    "out_of_scope": "Out of scope / clock stopped",
+    "pre_signature": "Pre-signature",
+}
+BILLABLE = "billable"
+
+
+def note_verdict(note) -> str:
+    """One verdict for a worknote, from the single rules module."""
+    return br.billability(note.item.title, note.created_at, note.body, note.hours)
+
+
+def classified_unbilled(client, period_start, period_end):
+    """Unbilled notes for a period split into (billable, nonbillable).
+
+    Each entry is (note, verdict). The invoice only ever bills the billable list —
+    an hourly client must never be charged for StudioFire / vendor-tooling / pre-contract
+    time (a naive "all hours x rate" draft billed $1,492.50 of StudioFire work to
+    Drop-in Radio on 2026-12-22, which is what prompted this).
+    """
+    billable, nonbillable = [], []
+    for n in unbilled_worknotes(client, period_start, period_end):
+        v = note_verdict(n)
+        (billable if v == BILLABLE else nonbillable).append((n, v))
+    return billable, nonbillable
 
 
 def _stripe():
@@ -69,16 +103,32 @@ def logged_hours(client, period_start, period_end):
 
 
 def preview_client(client, period_start, period_end):
-    """Dashboard summary for one client — hours + amount, no Stripe calls."""
-    notes = unbilled_worknotes(client, period_start, period_end)
-    hours = notes.aggregate(t=Sum("hours"))["t"] or Decimal("0")
+    """Dashboard summary for one client — hours + amount, no Stripe calls.
+
+    Classification-aware: ``hours`` is everything unbilled, ``billable_hours`` is what
+    the invoice would actually use, and the non-billable remainder is broken out by
+    verdict so the operator can see WHY an hour is not being billed.
+    """
+    billable, nonbillable = classified_unbilled(client, period_start, period_end)
+    all_notes = unbilled_worknotes(client, period_start, period_end)
+    hours = all_notes.aggregate(t=Sum("hours"))["t"] or Decimal("0")
+    billable_hours = sum((n.hours for n, _ in billable), Decimal("0"))
+    skipped = {}
+    for n, v in nonbillable:
+        skipped.setdefault(v, {"label": VERDICT_LABELS.get(v, v), "hours": Decimal("0"), "count": 0})
+        skipped[v]["hours"] += n.hours
+        skipped[v]["count"] += 1
     rate = client.hourly_rate or Decimal("0")
     return {
         "client": client,
         "hours": hours,
+        "billable_hours": billable_hours,
+        "nonbillable_hours": hours - billable_hours,
+        "skipped": skipped,
         "rate": rate,
-        "amount": (hours * rate).quantize(Decimal("0.01")),
-        "note_count": notes.count(),
+        "amount": (billable_hours * rate).quantize(Decimal("0.01")),
+        "note_count": all_notes.count(),
+        "billable_count": len(billable),
         "has_rate": bool(client.hourly_rate),
     }
 
@@ -196,9 +246,21 @@ def create_draft_invoice(client, period_start, period_end, user=None):
     if not client.hourly_rate:
         raise BillingError(f"{client} has no hourly rate set (add one in the admin).")
 
-    notes = list(unbilled_worknotes(client, period_start, period_end))
-    if not notes:
+    billable, nonbillable = classified_unbilled(client, period_start, period_end)
+    if not billable:
+        if nonbillable:
+            skipped = ", ".join(
+                f"{VERDICT_LABELS.get(v, v)} {sum((n.hours for n, vv in nonbillable if vv == v), Decimal('0'))}h"
+                for v in {v for _, v in nonbillable}
+            )
+            raise BillingError(
+                f"No billable hours for {client} in that period — all unbilled time is "
+                f"non-billable ({skipped})."
+            )
         raise BillingError(f"No unbilled hours for {client} in that period.")
+    notes = [n for n, _ in billable]
+    skipped_note_count = len(nonbillable)
+    skipped_hours = sum((n.hours for n, _ in nonbillable), Decimal("0"))
 
     s = _stripe()
     customer_id = get_or_create_customer(client)
@@ -259,4 +321,8 @@ def create_draft_invoice(client, period_start, period_end, user=None):
         )
         WorkNote.objects.filter(pk__in=[n.pk for n in notes]).update(invoice=local)
 
+    # Reported by the caller so the operator is told what was left out, not just
+    # what was billed (non-billable notes stay unbilled — they are never stamped).
+    local.skipped_note_count = skipped_note_count
+    local.skipped_hours = skipped_hours
     return local
