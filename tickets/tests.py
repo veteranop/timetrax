@@ -101,6 +101,31 @@ class BillingFlowTests(TestCase):
         # all three worknotes stamped invoiced
         self.assertEqual(WorkNote.objects.filter(invoice=inv).count(), 3)
 
+    def test_hosted_invoice_url_from_object_without_dict_get(self):
+        """stripe>=13 StripeObject has no .get(): hosted_invoice_url must not raise."""
+        class StrictStripeObject:
+            def __init__(self, **kw):
+                self._data = kw
+
+            def __getitem__(self, k):
+                return self._data[k]
+
+            def __getattr__(self, k):
+                if k == "get":            # real StripeObject: AttributeError('get')
+                    raise AttributeError("get")
+                return self._data[k]
+
+            def to_dict(self):
+                return dict(self._data)
+
+        fake = _fake_stripe()
+        fake.Invoice = types.SimpleNamespace(
+            create=lambda **kw: StrictStripeObject(id="in_OBJ", hosted_invoice_url="https://inv.test/1"))
+        with mock.patch.object(billing, "stripe", fake):
+            inv = billing.create_draft_invoice(self.hourly, self.start, self.end, user=self.mark)
+        self.assertEqual(inv.stripe_invoice_id, "in_OBJ")
+        self.assertEqual(inv.hosted_invoice_url, "https://inv.test/1")
+
     def test_no_double_billing(self):
         fake = _fake_stripe()
         with mock.patch.object(billing, "stripe", fake):
