@@ -15,6 +15,7 @@ tracked-not-billed; hourly work draws the monthly pool first.
 from __future__ import annotations
 
 import datetime as dt
+import re
 from decimal import Decimal
 
 # --- facts about the agreement ------------------------------------------------
@@ -66,6 +67,34 @@ def round_up_half(hours) -> Decimal:
     h = Decimal(str(hours))
     return Decimal("0") if h <= 0 else (h / HALF).to_integral_value(
         rounding="ROUND_CEILING") * HALF
+
+
+# --- automation is tracked in 0.05h steps, NOT the half-hour floor ------------
+# Mark, 2026-12-22: "get rid of the .5 minimum for anything automated - track it
+# to the .05 hour for automation". Watcher / cron / Ticket-Manager runs are minutes
+# of machine time, not client sessions: a 3-minute cycle that logged 0.5h inflated a
+# quarter of the Sep–Dec billing. Detected from the note body so the ordinary
+# half-hour session rule is untouched for human work.
+AUTOMATION_BODY_RE = re.compile(
+    r"\b(cron|automated|auto-reply|ticket manager|review cycle|watch run|watcher"
+    r"|kdpi-john-watch|scheduled)\b", re.I)
+AUTOMATION_STEP = Decimal("0.05")
+
+
+def is_automated(body) -> bool:
+    """True when the note body says this run was a cron/watcher/agent cycle."""
+    return bool(AUTOMATION_BODY_RE.search(str(body or "")))
+
+
+def round_up_automated(hours) -> Decimal:
+    """Automated runs round UP to the next 0.05h (min 0.05h), never to 0.5h."""
+    if hours is None:
+        return Decimal("0")
+    h = Decimal(str(hours))
+    if h <= 0:
+        return Decimal("0")
+    step = (h / AUTOMATION_STEP).to_integral_value(rounding="ROUND_CEILING") * AUTOMATION_STEP
+    return step.quantize(Decimal("0.01"))
 
 
 def is_pre_signature(created_at) -> bool:

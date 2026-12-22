@@ -1174,3 +1174,25 @@ class GmailEmailBackendTests(TestCase):
         decoded = base64.urlsafe_b64decode(payload["raw"].encode()).decode(errors="replace")
         self.assertIn("To: op@example.com", decoded)
         self.assertIn("Reset your TimeTrax password", decoded)
+
+
+class AutomationRoundingTests(TestCase):
+    """Automated (cron/watcher) time tracks in 0.05h steps, not the 0.5h session floor."""
+
+    def test_automation_body_detection(self):
+        from . import billing_rules as br
+        self.assertTrue(br.is_automated("Scheduled KDPI client watcher run (cron) — 2026-11-01."))
+        self.assertTrue(br.is_automated("2026-12-08 13z Ticket Manager cycle - full open-queue review"))
+        self.assertTrue(br.is_automated("2026-10-24 (automated watch run, kdpi-streamguys-watch)"))
+        self.assertFalse(br.is_automated("KDPI EAS compliance - client email drafted"))
+        self.assertFalse(br.is_automated(None))
+
+    def test_round_up_automated_step(self):
+        from . import billing_rules as br
+        self.assertEqual(br.round_up_automated(Decimal("0.01")), Decimal("0.05"))
+        self.assertEqual(br.round_up_automated(Decimal("0.02")), Decimal("0.05"))
+        self.assertEqual(br.round_up_automated(Decimal("0.06")), Decimal("0.10"))
+        self.assertEqual(br.round_up_automated(Decimal("0.5")), Decimal("0.50"))
+        self.assertEqual(br.round_up_automated(Decimal("0")), Decimal("0"))
+        # the human session rule is untouched
+        self.assertEqual(br.round_up_half(Decimal("0.10")), Decimal("0.50"))
