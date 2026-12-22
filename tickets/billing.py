@@ -88,6 +88,26 @@ def _as_data(listing):
     return listing.get("data") if isinstance(listing, dict) else listing.data
 
 
+def _field(obj, key, default=None):
+    """Read one field off a Stripe object OR a plain dict.
+
+    stripe>=13 StripeObject has no ``.get()``: ``obj.get`` falls into
+    ``__getattr__`` → ``__getitem__`` and raises ``AttributeError: get``
+    (this broke create_draft_invoice after the Stripe SDK upgrade).
+    """
+    if isinstance(obj, dict):
+        return obj.get(key, default)
+    if hasattr(obj, "to_dict"):
+        try:
+            return (obj.to_dict() or {}).get(key, default)
+        except Exception:
+            pass
+    try:
+        return obj[key]
+    except Exception:
+        return getattr(obj, key, default)
+
+
 def sync_client_to_stripe(client):
     """Bond a TimeTrax Client to a Stripe Customer and push its name/email.
 
@@ -234,7 +254,7 @@ def create_draft_invoice(client, period_start, period_end, user=None):
             period_end=period_end,
             total_hours=total_hours,
             amount=amount,
-            hosted_invoice_url=invoice.get("hosted_invoice_url") or "",
+            hosted_invoice_url=_field(invoice, "hosted_invoice_url") or "",
             created_by=user,
         )
         WorkNote.objects.filter(pk__in=[n.pk for n in notes]).update(invoice=local)
