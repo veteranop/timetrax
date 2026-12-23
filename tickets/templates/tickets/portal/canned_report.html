@@ -8,7 +8,7 @@
   <table class="grid">
     <thead><tr>{% for c in result.columns %}<th scope="col">{{ c }}</th>{% endfor %}</tr></thead>
     <tbody>
-      {% for row in result.rows %}<tr>{% for v in row %}<td>{{ v }}</td>{% endfor %}</tr>
+      {% for row in display_rows %}<tr>{% for c in row %}<td>{% if c.pk %}<a href="{% url 'portal_request' c.pk %}">{{ c.value }}</a>{% else %}{{ c.value }}{% endif %}</td>{% endfor %}</tr>
       {% empty %}<tr><td colspan="{{ result.columns|length }}" class="empty"><p>Nothing to show. That's good news.</p></td></tr>{% endfor %}
     </tbody>
   </table>
