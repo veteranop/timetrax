@@ -83,25 +83,6 @@
 </div>
 {% endif %}
 
-<h2 class="section-title">Closed this month</h2>
-<div class="panel table-wrap">
-  <table class="grid">
-    <thead><tr><th scope="col">Ticket</th><th scope="col">Title</th>{% if user.is_operator %}<th scope="col" class="hide-sm">Customer</th>{% endif %}<th scope="col" class="hide-sm">Opened</th><th scope="col">Closed</th></tr></thead>
-    <tbody>
-      {% for t in r.closed_tickets %}
-      <tr>
-        <td><a class="tid" href="{% url 'tickets:detail' t.pk %}"><span class="tid-bar {{ t.priority }}"></span><span class="tid-num">{{ t.ticket_number }}</span></a></td>
-        <td class="title-cell"><a href="{% url 'tickets:detail' t.pk %}">{{ t.title }}</a></td>
-        {% if user.is_operator %}<td class="hide-sm">{{ t.client.name }}</td>{% endif %}
-        <td class="meta hide-sm">{{ t.created_at|date:"M j" }}</td>
-        <td class="meta">{{ t.closed_at|date:"M j" }}</td>
-      </tr>
-      {% empty %}
-      <tr><td colspan="5" class="empty"><p>Nothing was closed in {{ start|date:"F Y" }}.</p></td></tr>
-      {% endfor %}
-    </tbody>
-  </table>
-</div>
 <h2 class="section-title">Standard reports</h2>
 <div class="canned-grid">
   {% for c in canned %}

@@ -574,6 +574,7 @@ def canned_report_view(request, slug):
         return resp
     return render(request, "tickets/canned_report.html", {
         "rep": rep, "result": result, "reports_list": canned.available(request.user),
+        "display_rows": canned.display_rows(request.user, result),
     })
 
 

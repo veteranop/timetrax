@@ -78,6 +78,36 @@ def execute(rep, user, raw_params=None):
             "columns": columns, "rows": rows, "generated_at": timezone.now().isoformat()}
 
 
+
+# ── clickable ticket cells ───────────────────────────────────────────────────
+
+TICKET_COLUMNS = {"ticket", "ticket #", "ticket number"}
+
+
+def display_rows(user, result):
+    """Rows for the HTML pages: any ticket-number cell carries the ticket's pk so the
+    template can link straight to the ticket (the CSV/API still get plain strings).
+
+    Only tickets the user may see (Item.objects.for_user) get a link, so a client
+    never gets a link to another tenant's ticket even by number.
+    """
+    columns = result["columns"]
+    idx = [i for i, c in enumerate(columns) if str(c).strip().lower() in TICKET_COLUMNS]
+    pk_by_number = {}
+    if idx:
+        nums = {str(row[i]) for row in result["rows"] for i in idx if i < len(row)}
+        for it in (Item.objects.for_user(user).filter(ticket_number__in=nums)
+                   .only("pk", "ticket_number")):
+            pk_by_number[it.ticket_number] = it.pk
+    out = []
+    for row in result["rows"]:
+        cells = []
+        for i, value in enumerate(row):
+            pk = pk_by_number.get(str(value)) if i in idx else None
+            cells.append({"value": value, "pk": pk})
+        out.append(cells)
+    return out
+
 # ── helpers ──────────────────────────────────────────────────────────────────
 
 def _days_since(dt):
@@ -104,6 +134,26 @@ def _hours(qs):
 
 
 # ── reports ──────────────────────────────────────────────────────────────────
+
+
+@register(
+    "closed", "Closed tickets",
+    "Tickets closed in the last N days, newest first. Click a ticket number to open it.",
+    params={"days": (int, 30, "Look back this many days")},
+)
+def closed_tickets(user, days):
+    since = timezone.now() - timedelta(days=days)
+    qs = (Item.objects.for_user(user).filter(closed_at__gte=since)
+          .select_related("client", "assignee").order_by("-closed_at"))
+    rows = []
+    for t in qs:
+        rows.append([
+            t.ticket_number, t.title, t.client.name, t.get_priority_display(),
+            timezone.localtime(t.created_at).strftime("%Y-%m-%d"),
+            timezone.localtime(t.closed_at).strftime("%Y-%m-%d"),
+            str(t.total_hours),
+        ])
+    return ["Ticket", "Title", "Customer", "Priority", "Opened", "Closed", "Hours"], rows
 
 @register(
     "open-aging", "Open ticket aging",

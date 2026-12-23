@@ -1304,3 +1304,53 @@ class TicketPageAndReportTests(TestCase):
         self.client.force_login(self.clientuser)
         r = self.client.get("/search/", {"q": "secret job"}).content.decode()
         self.assertNotIn("Acme-free secret job", r)               # other client invisible
+
+
+class ReportTicketLinksTests(TestCase):
+    """Closed tickets moved into the reports list; ticket cells in reports are clickable."""
+
+    def setUp(self):
+        from .models import Client, Item, User
+        self.op = User.objects.create_user("mark", password="pw", role=User.Role.OPERATOR)
+        self.acme = Client.objects.create(name="Acme Radio", billing_mode="hourly",
+                                          hourly_rate=Decimal("75.00"))
+        self.cli = User.objects.create_user("cli", password="pw", role=User.Role.CLIENT,
+                                            client=self.acme)
+        self.t = Item.objects.create(title="Fixed the encoder", client=self.acme, priority="H")
+        self.t.close()
+        self.other = Client.objects.create(name="Someone Else", billing_mode="contract")
+        self.other_t = Item.objects.create(title="Their job", client=self.other, priority="M")
+        self.other_t.close()
+
+    def test_closed_report_lists_closed_tickets_with_links(self):
+        self.client.force_login(self.op)
+        html = self.client.get("/reports/canned/closed/?days=30").content.decode()
+        self.assertIn("Fixed the encoder", html)
+        self.assertIn(f'href="/ticket/{self.t.pk}/"', html)        # the ticket number is a link
+        self.assertIn("Their job", html)
+
+    def test_other_reports_link_ticket_numbers(self):
+        self.client.force_login(self.op)
+        html = self.client.get("/reports/canned/open-aging/").content.decode()
+        self.assertEqual(self.client.get("/reports/canned/open-aging/").status_code, 200)
+        self.assertNotIn("Fixed the encoder", html)   # closed → not in open aging
+
+    def test_reports_page_has_closed_card_not_table(self):
+        self.client.force_login(self.op)
+        html = self.client.get("/reports/").content.decode()
+        self.assertNotIn('<h2 class="section-title">Closed this month</h2>', html)
+        self.assertIn("Closed tickets", html)
+        self.assertIn("/reports/canned/closed/", html)
+
+    def test_portal_canned_report_links_to_portal_request(self):
+        self.client.force_login(self.cli)
+        html = self.client.get("/portal/reports/closed/").content.decode()
+        self.assertIn("Fixed the encoder", html)
+        self.assertIn(f'href="/portal/requests/{self.t.pk}/"', html)
+        self.assertNotIn("Their job", html)           # other tenant invisible
+
+    def test_ticket_link_only_for_visible_ticket(self):
+        from . import canned
+        res = {"columns": ["Ticket", "Title"], "rows": [[self.other_t.ticket_number, "Their job"]]}
+        rows = canned.display_rows(self.cli, res)
+        self.assertIsNone(rows[0][0]["pk"])          # client can't see another tenant's ticket

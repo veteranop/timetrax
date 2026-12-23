@@ -830,6 +830,7 @@
           "required": true,
           "schema": {
             "enum": [
+              "closed",
               "open-aging",
               "stale",
               "high-priority",

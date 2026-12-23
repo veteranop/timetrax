@@ -242,7 +242,10 @@ def portal_canned_report(request, slug):
         resp = StreamingHttpResponse((w.writerow(r) for r in [result["columns"], *result["rows"]]), content_type="text/csv")
         resp["Content-Disposition"] = f'attachment; filename="{slug}-{timezone.localdate():%Y%m%d}.csv"'
         return resp
-    return render(request, "tickets/portal/canned_report.html", {"rep": rep, "result": result})
+    return render(request, "tickets/portal/canned_report.html", {
+        "rep": rep, "result": result,
+        "display_rows": canned.display_rows(request.user, result),
+    })
 
 
 # ── patch approvals ──────────────────────────────────────────────────────────
