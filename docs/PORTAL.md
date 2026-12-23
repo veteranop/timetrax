@@ -85,8 +85,10 @@ This:
 Ports 80 and 443 must also be open in any provider-side firewall. Port 80 is only used for
 certificate renewal and the redirect.
 
-To turn the portal off again, re-run the deploy without `PORTAL_HOST`; the public site and
-the portal hostname are removed. The ufw rules for 80/443 stay; delete them by hand if
+To turn the portal off again, re-run the deploy with `DISABLE_PORTAL=1`; the public site and
+the portal hostname are removed. A plain re-deploy (no `PORTAL_HOST`, no `DISABLE_PORTAL`)
+keeps the portal that `.env` already records — otherwise shipping any code change would
+silently take the client portal offline and break every outstanding approval link. The ufw rules for 80/443 stay; delete them by hand if
 nothing else needs them.
 
 ### 3. Email

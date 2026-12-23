@@ -20,6 +20,8 @@
 #                Adds a second Caddy site on the server's PUBLIC address that serves only
 #                /portal/ and /static/ (everything else 404s at Caddy), with a Let's Encrypt
 #                certificate. Point the DNS A record at this server BEFORE running (docs/PORTAL.md).
+#                If unset, a hostname already recorded in .env is carried forward; DISABLE_PORTAL=1
+#                removes the public site.
 #   PUBLIC_IP    the public address for PORTAL_HOST (default: source address of the default route).
 set -euo pipefail
 
@@ -34,6 +36,15 @@ PORTAL_HOST="${PORTAL_HOST:-}"
 PUBLIC_IP="${PUBLIC_IP:-}"
 APP_DIR=/opt/timetrax
 APP_USER=timetrax
+
+# A routine re-deploy must never silently take a live client portal offline. When PORTAL_HOST
+# is not passed, carry the hostname already recorded in .env; removing the portal now needs
+# DISABLE_PORTAL=1 (a deploy that shipped a normal code change used to strip the public site
+# and PORTAL_HOSTS, so every client approval link stopped resolving).
+DISABLE_PORTAL="${DISABLE_PORTAL:-0}"
+if [ -z "$PORTAL_HOST" ] && [ "$DISABLE_PORTAL" != "1" ] && [ -f "$APP_DIR/.env" ]; then
+  PORTAL_HOST=$(grep '^PORTAL_HOSTS=' "$APP_DIR/.env" 2>/dev/null | head -1 | cut -d= -f2- | tr -d '"' | cut -d, -f1 | tr -d ' ')
+fi
 
 # set_env KEY VALUE: add or replace one line in the .env (the file is only created once).
 set_env() {
