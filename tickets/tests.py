@@ -1240,7 +1240,8 @@ class TicketPageAndReportTests(TestCase):
         self.client.post(f"/ticket/{self.t.id}/", {"action": "set_billability", "value": "billable"})
         self.t.refresh_from_db()
         self.assertEqual(billing.note_verdict(self.n), "billable")
-        p = billing.preview_client(self.acme, self.n.created_at.date(), self.n.created_at.date())
+        today = timezone.localdate()   # DB __date lookups use the local TZ, not UTC
+        p = billing.preview_client(self.acme, today, today)
         self.assertEqual(p["billable_hours"], Decimal("2.00"))
 
     def test_reassign_from_ticket_page(self):

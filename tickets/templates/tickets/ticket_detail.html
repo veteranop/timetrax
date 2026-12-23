@@ -95,10 +95,10 @@
       <div class="fact"><dt>Priority</dt><dd><span class="pri {{ item.priority }}">{{ item.get_priority_display }}</span></dd></div>
       <div class="fact"><dt>Customer</dt><dd>{{ item.client.name }}
         {% if user.is_operator and clients %}
-        <form method="post" class="no-print" style="margin-top:8px;display:flex;gap:6px;flex-wrap:wrap">{% csrf_token %}
+        <form method="post" class="fact-move no-print">{% csrf_token %}
           <input type="hidden" name="action" value="reassign">
           <label class="sr-only" for="reassign-client">Move to another customer</label>
-          <select id="reassign-client" name="client" style="width:auto">
+          <select id="reassign-client" name="client">
             {% for c in clients %}<option value="{{ c.id }}" {% if c.id == item.client_id %}selected{% endif %}>{{ c.name }}</option>{% endfor %}
           </select>
           <button class="btn btn-quiet" type="submit" onclick="return confirm('Move {{ item.ticket_number }} to the selected customer?')">Move</button>

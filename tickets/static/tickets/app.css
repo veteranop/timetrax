@@ -218,10 +218,15 @@ table.grid .title-cell a:hover { text-decoration: underline; text-underline-offs
 @media (max-width: 980px) { .detail { grid-template-columns: 1fr; } .ticket-head { grid-template-columns: 1fr; } }
 
 .facts { display: grid; gap: 0; }
-.fact { display: flex; justify-content: space-between; gap: 12px; padding: 11px 20px; border-top: 1px solid var(--rule-2); font-size: var(--fs-sm); }
+.fact { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 6px 12px; padding: 11px 20px; border-top: 1px solid var(--rule-2); font-size: var(--fs-sm); }
 .fact:first-child { border-top: 0; }
-.fact dt { color: var(--ink-3); }
-.fact dd { margin: 0; font-weight: 500; text-align: right; }
+.fact dt { color: var(--ink-3); flex: 0 0 auto; }
+.fact dd { margin: 0; font-weight: 500; text-align: right; min-width: 0; max-width: 100%; overflow-wrap: anywhere; }
+/* the operator controls inside the facts card must stay INSIDE the 300px aside */
+.fact .fact-move { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 6px; margin-top: 8px; max-width: 100%; }
+.fact .fact-move select { width: 100%; min-width: 0; max-width: 100%; }
+.fact .fact-move .btn { white-space: nowrap; }
+.fact .pill-row { justify-content: flex-end; max-width: 100%; }
 .hours-total { padding: 18px 20px; border-top: 1px solid var(--rule); display: flex; align-items: baseline; justify-content: space-between; }
 .hours-total .num { font-size: var(--fs-2xl); }
 
