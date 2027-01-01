@@ -320,6 +320,31 @@ class ScopeAndTimeTests(ApprovalBase):
         self.assertEqual(b.approved_start, chosen)
         self.assertEqual(b.approved_end, chosen + timedelta(hours=2))
 
+    def test_after_choosing_a_new_time_the_pages_show_the_chosen_install_window(self):
+        from django.utils.dateformat import format as dformat
+        start = timezone.now() + timedelta(days=5)
+        b = self.send(self.draft(window_start=start, window_end=start + timedelta(hours=3)))
+        url = self.path(self.link_url())
+        chosen = timezone.localtime(timezone.now() + timedelta(days=1)).replace(hour=21, minute=0, second=0, microsecond=0)
+        r = self.approve(url=url, hosts=["Front desk PC", "Exam room 2 PC"],
+                         when=timezone.localtime(chosen).strftime("%Y-%m-%dT%H:%M"))
+        chosen_txt = dformat(timezone.localtime(chosen), "D, M j, g:i A")
+        old_txt = dformat(timezone.localtime(start), "D, M j, g:i A")
+        # the confirmation page the approver lands on shows the time they picked
+        self.assertContains(r, chosen_txt)
+        self.assertNotContains(r, old_txt)
+        # and so does the request page when they come back to it
+        r = self.portal_get(url)
+        self.assertContains(r, chosen_txt)
+        self.assertNotContains(r, old_txt)
+        # staff pages: the batch detail and the approvals list Window column
+        self.client.force_login(self.staff)
+        r = self.client.get(f"/approvals/{b.pk}/")
+        self.assertContains(r, chosen_txt)
+        self.assertNotContains(r, old_txt)
+        r = self.client.get("/approvals/?show=all")
+        self.assertContains(r, dformat(timezone.localtime(chosen), "M j, g:i A"))
+
     def test_decline_records_no_scope(self):
         self.portal_post(self.url, {"decision": "decline", "hosts_present": "1", "hosts": ["Front desk PC"]})
         b = PatchBatch.objects.get(pk=self.batch.pk)

@@ -18,7 +18,7 @@
         <td><a href="{% url 'tickets:approval_detail' b.pk %}"><b>{{ b.reference }}</b> {{ b.title }}</a><div class="meta">{{ b.host_count }} computer{{ b.host_count|pluralize }}, {{ b.change_count }} change{{ b.change_count|pluralize }}{% if b.created_via == 'api' %}, from the scanner{% endif %}</div></td>
         <td>{{ b.client.name }}</td>
         <td>{% include "tickets/approvals/_status.html" with batch=b %}</td>
-        <td>{% if b.window_start %}{{ b.window_start|localtime|date:"M j, g:i A" }}{% else %}<span class="meta">When approved</span>{% endif %}</td>
+        <td>{% if b.approved_start %}{{ b.approved_start|localtime|date:"M j, g:i A" }}{% if b.approved_end %} to {{ b.approved_end|localtime|date:"g:i A" }}{% endif %}{% elif b.window_start %}{{ b.window_start|localtime|date:"M j, g:i A" }}{% else %}<span class="meta">When approved</span>{% endif %}</td>
         <td>{% if b.decided_at %}{{ b.decided_by.get_full_name|default:b.decided_by.email }}, {{ b.decided_at|localtime|date:"M j" }}{% elif b.status == 'pending' %}<span class="meta">Due {{ b.expires_at|localtime|date:"M j, g:i A" }}</span>{% endif %}</td>
       </tr>
       {% empty %}
