@@ -1,6 +1,6 @@
 {% load tz %}
 <div class="window-card">
-  <div><div class="k">When</div><div class="v">{% if batch.window_start %}{{ batch.window_start|localtime|date:"D, M j, g:i A" }}{% if batch.window_end %} to {{ batch.window_end|localtime|date:"g:i A" }}{% endif %}{% else %}As soon as approved{% endif %}</div></div>
+  <div><div class="k">{% if batch.approved_start %}Install{% else %}When{% endif %}</div><div class="v">{% if batch.approved_start %}{{ batch.approved_start|localtime|date:"D, M j, g:i A" }}{% if batch.approved_end %} to {{ batch.approved_end|localtime|date:"g:i A" }}{% endif %}{% elif batch.window_start %}{{ batch.window_start|localtime|date:"D, M j, g:i A" }}{% if batch.window_end %} to {{ batch.window_end|localtime|date:"g:i A" }}{% endif %}{% else %}As soon as approved{% endif %}</div></div>
   <div><div class="k">Restarts</div><div class="v">{% if batch.reboot_count %}{{ batch.reboot_count }} of {{ batch.host_count }} computer{{ batch.host_count|pluralize }}{% else %}None{% endif %}</div></div>
   <div><div class="k">{% if batch.status == 'pending' or batch.status == 'draft' %}Answer by{% else %}Changes{% endif %}</div><div class="v">{% if batch.status == 'pending' %}{{ batch.expires_at|localtime|date:"D, M j, g:i A" }}{% elif batch.status == 'draft' %}Set when sent{% else %}{{ batch.change_count }} on {{ batch.host_count }} computer{{ batch.host_count|pluralize }}{% endif %}</div></div>
 </div>
